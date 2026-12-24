@@ -1,0 +1,28 @@
+# Render setup: the game server and the database that keeps players, clans and accounts.
+services:
+  - type: web
+    name: grimoire-royale
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: claude/relaxed-hawking-vzph1q
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: grimoire-royale-db
+          property: connectionString
+      - key: MAX_ROOMS
+        value: "6"
+      - key: SAVE_SECRET # already set; signs player saves, so never change it
+        sync: false
+databases:
+  - name: grimoire-royale-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    databaseName: grimoire_royale_db
+    user: grimoire_royale_db_user
+    ipAllowList: []

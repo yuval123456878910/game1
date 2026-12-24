@@ -1,6 +1,6 @@
 'use strict';
 // The public game server. Pages hosted elsewhere link here for online play.
-const ONLINE_URL = '';
+const ONLINE_URL = 'https://grimoire-royale.onrender.com';
 // Balance and content. `mods` in an evolution: MUL keys multiply the book's stat, the rest are added.
 const MUL = new Set(['dmg', 'cd', 'speed', 'size', 'life', 'cost']);
 const PAGES = [8, 18, 30];            // pages needed for each evolution (1 per cast, +1 when it hits)

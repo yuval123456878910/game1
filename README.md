@@ -4,6 +4,8 @@ A 3D battle royale in the browser where spellbooks are the weapons. Drop from a 
 
 **Every spell you cast evolves your book.** Each cast adds a page (a hit adds another) and a little power. When the book is full you choose one of two evolutions. There are 7 books with 3 evolutions each.
 
+Play now: https://grimoire-royale.onrender.com (the free server sleeps when idle and takes about a minute to wake)
+
 **Play with friends.** Make a room and send the link, or use quick match. Up to 16 people share a match, and computer mages fill the empty places.
 
 **Your own books.** Every player owns a library and starts each match with up to two books from it. When your round ends there is a 15% chance (30% for a win) to forge a stronger copy of the book you cast most: a higher tier and one extra perk.

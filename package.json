@@ -4,7 +4,14 @@
   "private": true,
   "description": "A 3D online battle royale with evolving spellbooks",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test/online.js" },
-  "engines": { "node": ">=20" },
-  "dependencies": { "ws": "8.18.3" }
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/online.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "8.23.4"
+  }
 }

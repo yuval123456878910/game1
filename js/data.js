@@ -1,4 +1,6 @@
 'use strict';
+// The public game server. Pages hosted elsewhere link here for online play.
+const ONLINE_URL = '';
 // Balance and content. `mods` in an evolution: MUL keys multiply the book's stat, the rest are added.
 const MUL = new Set(['dmg', 'cd', 'speed', 'size', 'life', 'cost']);
 const PAGES = [8, 18, 30];            // pages needed for each evolution (1 per cast, +1 when it hits)
@@ -74,13 +76,25 @@ const LEVELS = {
 // wait, shrink (seconds), final radius, damage per second
 const STORM = [[55, 28, 115, 1], [32, 24, 66, 3], [26, 20, 34, 5], [20, 18, 13, 8], [15, 16, .1, 14]];
 
-const makeBook = kind => ({ kind, stage: 0, pages: 0, uses: 0, mods: [], path: [], stats: null });
+// Books a player owns. Each tier is stronger than the last, and a forged copy also gains one perk.
+const TIERS = [['Common', 0xc9d3e6], ['Rare', 0x3fb4ff], ['Epic', 0xc46bff], ['Legendary', 0xffb21f], ['Mythic', 0xff4f7b]];
+const TIER_DMG = .1, FORGE_DEATH = .15, FORGE_WIN = .3, FORGE_CASTS = 5, CARRY = 2, SHELF = 40;
+const PERKS = { keen: ['Keen', '+6% damage', { dmg: 1.06 }], swift: ['Swift', 'Casts 7% faster', { cd: .93 }], thrifty: ['Thrifty', '12% less mana', { cost: .88 }], far: ['Far-reaching', '15% more range', { life: 1.15 }] };
+const EPITHETS = 'Whispering,Gilded,Moonlit,Crooked,Laughing,Forgotten,Royal,Midnight,Wandering,Singing,Stubborn,Velvet,Thundering,Secret,Lucky,Ancient'.split(',');
+
+const makeBook = (kind, own) => ({ kind, stage: 0, pages: 0, uses: 0, mods: [], path: [], ch: [], stats: null, tier: own?.tier || 0, perks: own?.perks || [], name: own?.name || '', own: own?.id || 0 });
+function grow(b, choice) { const [n, , m] = BOOKS[b.kind].evo[b.stage][choice]; b.mods.push(m); b.path.push(n); b.ch.push(choice); b.stage++; b.pages = 0; b.stats = null; return n; }
+// compact form for the network
+const packBook = b => [b.kind, b.ch, b.pages, b.uses, b.tier, b.perks, b.name];
+function unpackBook([kind, ch, pages, uses, tier, perks, name]) { const b = makeBook(kind, { tier, perks, name }); for (const c of ch) grow(b, c); b.pages = pages; b.uses = uses; return b; }
 function stats(b) {
   if (b.stats) return b.stats;
   const s = Object.assign({ splash: 0, burn: 0, slow: 0, homing: 0, leech: 0, pierce: 0, chain: 0, knock: 0, scatter: 0 }, BOOKS[b.kind].base);
   for (const m of b.mods) for (const k in m) s[k] = MUL.has(k) ? s[k] * m[k] : s[k] + m[k];
+  s.dmg *= 1 + b.tier * TIER_DMG; for (const p of b.perks) for (const k in PERKS[p][2]) s[k] *= PERKS[p][2][k];
+  if (s.beam) s.beam *= s.life;
   return b.stats = s;
 }
 const power = b => 1 + Math.min(.5, b.uses * .005);        // every cast makes the book a little stronger
 const canEvolve = b => !!b && b.stage < 3 && b.pages >= PAGES[b.stage];
-const title = b => b.path.length ? b.path[b.path.length - 1] : BOOKS[b.kind].name;
+const title = b => b.path.length ? b.path[b.path.length - 1] : b.name ? b.name + ' ' + BOOKS[b.kind].name : BOOKS[b.kind].name;

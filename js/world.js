@@ -1,5 +1,6 @@
 'use strict';
 // Island: height field, colliders, scenery. Nothing here knows about mages.
+const SERVER = typeof document === 'undefined';      // the game server runs these files without a page
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const pick = a => a[Math.random() * a.length | 0];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -109,6 +110,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 class Build {
   constructor() { this.p = []; this.c = []; }
   add(g, color, x, y, z, sx = 1, sy = sx, sz = sx, ry = 0, rx = 0, rz = 0) {
+    if (SERVER) return this;
     const n = g.index ? g.toNonIndexed() : g.clone();
     n.applyMatrix4(_m.compose(new THREE.Vector3(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz)));
     _c.set(color);
@@ -126,10 +128,14 @@ class Build {
   mesh(mat = flat, shadow = true) { const m = new THREE.Mesh(this.geo(), mat); m.castShadow = m.receiveShadow = shadow; return m; }
 }
 
-const chestSpots = [], mapCanvas = document.createElement('canvas');
+const chestSpots = [], mapCanvas = SERVER ? null : document.createElement('canvas');
 let water, stormMesh, clouds;
 
 function buildWorld(scene) {
+  if (!SERVER) buildLook(scene);
+  buildPlaces(scene);
+}
+function buildLook(scene) {
   // terrain
   const pos = [], col = [], c = new THREE.Color(), t = new THREE.Color(), img = [];
   const sand = new THREE.Color(0xf7dc9b), rock = new THREE.Color(0x9a8f9e), deep = new THREE.Color(0xd8c58c);
@@ -187,8 +193,10 @@ function buildWorld(scene) {
       gl_FragColor=vec4(mix(vec3(.36,.1,.75),vec3(1.,.55,.95),e),(.3+.35*e)*f);}` }));
   stormMesh.renderOrder = 5; scene.add(stormMesh);
 
-  // ---- places
-  const taken = [], put = f => { const b = new Build(); f(b); scene.add(b.mesh()); };
+}
+function buildPlaces(scene) {
+  seedN = 4242;         // same island in every browser and on the server
+  const taken = [], put = f => { const b = new Build(); f(b); if (!SERVER) scene.add(b.mesh()); };
   const chest = (x, z, y) => chestSpots.push([x, z, y]);
   const house = (b, x, z, y, wall, roof, dir) => {
     const w = 9.5, h = 4, s = w / 2;

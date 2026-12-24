@@ -4,9 +4,24 @@ const mages = [], shots = [], loot = [], built = [], fx = [];
 let scene, camera, me = null, clock = 0, level = LEVELS.normal;
 const zone = { x: 0, z: 0, r: 215, fx: 0, fz: 0, fr: 215, nx: 0, nz: 0, nr: 115, i: 0, t: 55, shrink: false, dps: 1 };
 const bus = { t: 0, len: 340, x: 0, z: 0, dx: 1, dz: 0, mesh: null, y: 92, speed: 23 };
-const hooks = { feed() {}, hurt() {}, hit() {}, evolved() {}, died() {}, toast() {}, won() {} };
+const hooks = { died() {}, won() {}, feed() {} };        // match flow, set by the page or the server
+const tells = {};                                       // messages to one player: toast, hit, hurt, ...
+const wire = [];                                        // server only: what happened this tick, for every player
+let allies = false, uid = 0, net = false;               // net: this page is showing a match run by the server
+const r2 = v => typeof v === 'number' ? Math.round(v * 100) / 100 : v;
+const emit = (...a) => { wire.push(a.map(r2)); };
+function tell(e, type, ...a) {
+  if (e.isMe) tells[type]?.(...a);
+  else if (SERVER && e.out) { const l = e.out[e.out.length - 1]; if (type === 'hurt' && l?.[0] === 'hurt') l[1] = r2(l[1] + a[0]); else e.out.push([type, ...a.map(r2)]); }
+}
+const team = e => allies && e.clan ? e.clan : e.id;
+const foe = (a, b) => a !== b && team(a) !== team(b);
+function sfx(type, x, z, k) {
+  if (SERVER) return emit('s', type, x, z, k);
+  if (type === 'boom') Sound.boom(vol(x, z) * k); else Sound.cast(type, vol(x, z) * k);
+}
 const glow = {};
-for (const k of KINDS) glow[k] = new THREE.MeshBasicMaterial({ color: BOOKS[k].color });
+if (!SERVER) for (const k of KINDS) glow[k] = new THREE.MeshBasicMaterial({ color: BOOKS[k].color });
 
 // ---- particles: one ring buffer of points
 const Dust = {
@@ -21,6 +36,7 @@ const Dust = {
     m.frustumCulled = false; m.renderOrder = 6; scene.add(m);
   },
   puff(x, y, z, color, n, speed, size, life, up = 0) {
+    if (SERVER) { if (n > 11) emit('p', x, y, z, color, n, speed, size, life, up); return; }
     if (camera && (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2 > 12000) return;
     _c.set(color);
     for (let q = 0; q < n; q++) {
@@ -41,15 +57,18 @@ const Dust = {
 };
 const addMat = (c, o = .8) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 function ring(x, y, z, color, size, life = .5) {
+  if (SERVER) return emit('r', x, y, z, color, size, life);
   const m = new THREE.Mesh(G.torus, addMat(color)); m.position.set(x, y, z); m.rotation.x = Math.PI / 2; scene.add(m);
   fx.push({ m, life, t: 0, f: (m, k) => { const s = .2 + size * (1 - (1 - k) ** 3); m.scale.set(s, s, s * .6); m.material.opacity = .8 * (1 - k); } });
 }
 function orbFlash(x, y, z, color, size) {
+  if (SERVER) return emit('o', x, y, z, color, size);
   const m = new THREE.Mesh(G.fine, addMat(color, .5)); m.position.set(x, y, z); scene.add(m);
   fx.push({ m, life: .28, t: 0, f: (m, k) => { m.scale.setScalar(size * (.3 + .7 * Math.sqrt(k))); m.material.opacity = .55 * (1 - k); } });
 }
 const up = new THREE.Vector3(0, 1, 0);
 function bolt(a, b, color) {
+  if (SERVER) return emit('z', a.x, a.y, a.z, b.x, b.y, b.z, color);
   const g = new THREE.Group(), n = 7, mat = addMat(color, 1); let p = a.clone();
   for (let i = 1; i <= n; i++) {
     const q = a.clone().lerp(b, i / n); if (i < n) q.add(new THREE.Vector3(rnd(-.5, .5), rnd(-.5, .5), rnd(-.5, .5)));
@@ -79,7 +98,7 @@ function mageGeo(robe, skin, hair) {
   return b.geo();
 }
 const limbCache = {};
-function makeMage(name, robe, isMe) {
+function addModel(robe) {
   const skin = pick([0xffd9b8, 0xe8b088, 0xb97a4e, 0x7d4c2e]), hair = pick([0x3a2418, 0xf0c050, 0xc8452c, 0x20202c, 0xe8e8f4]);
   const g = new THREE.Group(), body = new THREE.Mesh(mageGeo(robe, skin, hair), flat); body.castShadow = true; g.add(body);
   const lk = robe + '/' + skin, L = limbCache[lk] ??= {
@@ -92,16 +111,23 @@ function makeMage(name, robe, isMe) {
   const halo = new THREE.Mesh(G.torus, glow.arcane); halo.rotation.x = Math.PI / 2; halo.scale.set(.75, .75, .3); halo.position.y = .06; halo.visible = false; g.add(halo);
   const glider = new THREE.Mesh(openBook('arcane'), flat); glider.scale.set(4.4, 4, 3.2); glider.position.y = 3.3; glider.rotation.x = Math.PI; glider.visible = false; g.add(glider);
   scene.add(g);
-  return { name, robe, isMe, g, body, arms, feet, book, wisps, halo, glider, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, ground: true, mode: 'ground', hp: 100, shield: 0, mana: 100, paper: 40, alive: true, elims: 0, casts: 0, evos: 0,
-    books: [makeBook('arcane')], slot: 0, cd: 0, slowT: 0, slow: 0, burnT: 0, burn: 0, burnBy: null, burnK: 'ember', walk: 0, castT: 0, by: null, wishX: 0, wishZ: 0, jump: false, place: 0,
-    bot: isMe ? null : { think: rnd(.4), target: null, goal: null, goalT: 0, strafe: 1, strafeT: 0, skill: rnd(.75, 1.35), jumpAt: 0, stuck: 0, dodge: 0, dodgeA: 0, seen: 0, bad: null } };
+  return { g, body, arms, feet, book, wisps, halo, glider };
+}
+// o: { name, robe, isMe, books, clan, tag, human }
+function makeMage(o) {
+  const { name, robe, isMe = false } = o, human = isMe || !!o.human, books = o.books?.length ? o.books : [makeBook('arcane')];
+  return { ...(SERVER ? {} : addModel(robe)), id: o.id ?? ++uid, name, robe, isMe, clan: o.clan || '', tag: o.tag || '', mine: books.slice(), out: SERVER && human ? [] : null, linked: false, bud: 5, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, ground: true, mode: 'ground', hp: 100, shield: 0, mana: 100, paper: 40, alive: true, elims: 0, casts: 0, evos: 0,
+    books, slot: 0, cd: 0, slowT: 0, slow: 0, burnT: 0, burn: 0, burnBy: null, burnK: 'ember', walk: 0, castT: 0, by: null, wishX: 0, wishZ: 0, jump: false, place: 0,
+    bot: human ? null : { think: rnd(.4), target: null, goal: null, goalT: 0, strafe: 1, strafeT: 0, skill: rnd(.75, 1.35), jumpAt: 0, stuck: 0, dodge: 0, dodgeA: 0, seen: 0, bad: null } };
 }
 const held = e => e.books[e.slot];
 function dress(e) {
+  if (SERVER) return;
   const b = held(e); e.book.geometry = openBook(b.kind); e.halo.material = glow[b.kind]; e.halo.visible = b.stage > 1;
   e.wisps.forEach((w, i) => { w.material = glow[b.kind]; w.visible = b.stage > i; });
 }
 function pose(e, dt) {
+  if (SERVER) return;
   const g = e.g, sp = Math.hypot(e.vx, e.vz), air = !e.ground;
   g.position.set(e.x, e.y, e.z); g.rotation.y = e.yaw + Math.PI;
   e.walk += dt * sp * 1.55; e.castT = Math.max(0, e.castT - dt * 4);
@@ -137,7 +163,7 @@ function moveMage(e, dt) {
   if (e.vy > 0) { const c = solidAt(e.x, e.y + 1.8, e.z); if (c && c.t !== 'ramp' && c.y0 > oldY + 1.2) { e.vy = 0; e.y = oldY; } }
   const g = groundAt(e.x, e.z, oldY);
   if (e.y <= g || (e.ground && e.vy <= 0 && e.y - g < .55)) {
-    if (free) { e.mode = 'ground'; ring(e.x, g + .1, e.z, 0xffffff, 2.5); if (e.isMe) { Sound.hiss(300, .2, .15); hooks.toast('Find chests and books'); } }
+    if (free) { e.mode = 'ground'; ring(e.x, g + .1, e.z, 0xffffff, 2.5); tell(e, 'land'); }
     e.y = g; e.vy = 0; e.ground = true;
   } else e.ground = false;
 }
@@ -146,24 +172,24 @@ function moveMage(e, dt) {
 function feedPages(e, b, n) {
   if (b.stage >= 3) return;
   const was = canEvolve(b); b.pages = Math.min(PAGES[b.stage], b.pages + n);
-  if (!was && canEvolve(b) && e.isMe) Sound.ready();
+  if (!was && canEvolve(b)) tell(e, 'ready');
 }
 function evolve(e, choice) {
   const b = held(e); if (!e.alive || !canEvolve(b)) return false;
-  const [name, , mods] = BOOKS[b.kind].evo[b.stage][choice];
-  b.mods.push(mods); b.path.push(name); b.stage++; b.pages = 0; b.stats = null; e.evos++;
+  const name = grow(b, choice); e.evos++;
   e.shield = Math.min(100, e.shield + 25); e.mana = 100; dress(e);
   const c = BOOKS[b.kind].color; ring(e.x, e.y + .3, e.z, c, 7, .8); ring(e.x, e.y + 1.4, e.z, 0xffffff, 4, .6); orbFlash(e.x, e.y + 1.2, e.z, c, 3); Dust.puff(e.x, e.y + 1, e.z, c, 50, 9, .5, 1, 3);
-  for (const o of mages) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (o !== e && o.alive && o.mode === 'ground' && d < 7 && Math.abs(o.y - e.y) < 4) { o.kx += (o.x - e.x) / (d || 1) * 16; o.kz += (o.z - e.z) / (d || 1) * 16; } }
-  if (e.isMe) { Sound.evolve(); hooks.evolved(b, name); }
+  for (const o of mages) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (foe(e, o) && o.alive && o.mode === 'ground' && d < 7 && Math.abs(o.y - e.y) < 4) { o.kx += (o.x - e.x) / (d || 1) * 16; o.kz += (o.z - e.z) / (d || 1) * 16; } }
+  tell(e, 'evolved', b.kind, b.stage, name);
   return true;
 }
 const vol = (x, z) => me ? clamp(1 - Math.hypot(x - me.x, z - me.z) / 75, 0, 1) ** 1.6 : 0;
 function handPos(e) { const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw); return [e.x + fx * .7 - fz * .45, e.y + 1.35, e.z + fz * .7 + fx * .45]; }
 function cast(e, tx, ty, tz) {
   const b = held(e), s = stats(b);
-  if (!e.alive || e.mode !== 'ground' || e.cd > 0 || e.mana < s.cost) return false;
-  e.cd = s.cd; e.mana -= s.cost; e.castT = 1; e.casts++; b.uses++;
+  const slack = e.linked ? .09 : 0;                      // forgives network jitter
+  if (!e.alive || e.mode !== 'ground' || e.cd > slack || e.mana < s.cost - slack * 30) return false;
+  e.cd = (e.linked ? Math.max(-.05, e.cd) : 0) + s.cd; e.mana = Math.max(0, e.mana - s.cost); e.castT = 1; e.casts++; b.uses++;
   const [x, y, z] = handPos(e); let dx = tx - x, dy = ty - y, dz = tz - z; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
   const src = { e, b, hit: false, s, k: b.kind, dmg: s.dmg * power(b) };
   if (s.beam) castBeam(src, x, y, z, dx, dy, dz);
@@ -171,22 +197,27 @@ function cast(e, tx, ty, tz) {
     let a = (i - (s.n - 1) / 2) * .055, v = 0;
     if (s.scatter) { a = rnd(-1, 1) * s.scatter * 1.6; v = rnd(-1, 1) * s.scatter; }
     const c = Math.cos(a), q = Math.sin(a), sp = s.speed * (s.scatter ? rnd(.9, 1.1) : 1);
-    const m = new THREE.Mesh(b.kind === 'stone' ? G.rock : b.kind === 'frost' ? G.gem : G.ball, b.kind === 'stone' ? new THREE.MeshLambertMaterial({ color: s.burn ? 0xff6a2a : 0xb08a68, flatShading: true }) : glow[b.kind]);
     const d = new THREE.Vector3(dx * c - dz * q, dy + v, dx * q + dz * c).normalize();
-    if (b.kind === 'frost') { m.scale.set(s.size * .7, s.size * 4.5, s.size * .7); m.quaternion.setFromUnitVectors(up, d); } else m.scale.setScalar(s.size);
-    m.position.set(x, y, z); scene.add(m);
-    shots.push({ src, x, y, z, vx: d.x * sp, vy: d.y * sp, vz: d.z * sp, sp, m, life: s.life, size: s.size, pierce: s.pierce, done: [], tail: 0 });
+    addShot({ id: ++uid, src, x, y, z, vx: d.x * sp, vy: d.y * sp, vz: d.z * sp, sp, life: s.life, size: s.size, pierce: s.pierce, done: [], tail: 0 });
   }
-  Dust.puff(x, y, z, BOOKS[b.kind].color, 5, 3, .3, .3); Sound.cast(b.kind, e.isMe ? 1 : vol(e.x, e.z) * .7);
+  Dust.puff(x, y, z, BOOKS[b.kind].color, 5, 3, .3, .3); if (SERVER) emit('c', e.id, b.kind); else Sound.cast(b.kind, e.isMe ? 1 : vol(e.x, e.z) * .7);
   feedPages(e, b, 1);
   return true;
 }
+function addShot(p) {
+  const { k, s, e } = p.src, q = p.size; shots.push(p);
+  if (SERVER) return emit('S', p.id, e.id, k, p.x, p.y, p.z, p.vx, p.vy, p.vz, q, p.life, s.homing, s.burn ? 1 : 0);
+  const m = p.m = new THREE.Mesh(k === 'stone' ? G.rock : k === 'frost' ? G.gem : G.ball, k === 'stone' ? new THREE.MeshLambertMaterial({ color: s.burn ? 0xff6a2a : 0xb08a68, flatShading: true }) : glow[k]);
+  if (k === 'frost') { m.scale.set(q * .7, q * 4.5, q * .7); m.quaternion.setFromUnitVectors(up, new THREE.Vector3(p.vx, p.vy, p.vz).normalize()); } else m.scale.setScalar(q);
+  m.position.set(p.x, p.y, p.z); scene.add(m);
+}
+function dropShot(p) { const i = shots.indexOf(p); if (i >= 0) shots.splice(i, 1); if (SERVER) emit('X', p.id); else { scene.remove(p.m); if (p.src.k === 'stone') p.m.material.dispose(); } }
 function castBeam(src, x, y, z, dx, dy, dz) {
   const { e, s, k } = src, max = trace(x, y, z, dx, dy, dz, s.beam, .3); let best = null, bd = max;
   for (const o of mages) {
-    if (o === e || !o.alive || o.mode === 'bus') continue;
+    if (!foe(e, o) || !o.alive || o.mode === 'bus') continue;
     const ox = o.x - x, oy = o.y + .95 - y, oz = o.z - z, t = ox * dx + oy * dy + oz * dz; if (t < 0 || t > bd) continue;
-    if (Math.hypot(ox - dx * t, oz - dz * t) < .85 && Math.abs(oy - dy * t) < 1.25) { best = o; bd = t; }
+    if (Math.hypot(ox - dx * t, oz - dz * t) < (e.linked ? 1.1 : .85) && Math.abs(oy - dy * t) < 1.25) { best = o; bd = t; }
   }
   const a = new THREE.Vector3(x, y, z), c = new THREE.Vector3(x + dx * bd, y + dy * bd, z + dz * bd), col = BOOKS[k].color;
   bolt(a, c, col); bolt(a, c, 0xffffff); Dust.puff(c.x, c.y, c.z, col, 14, 6, .35, .4);
@@ -194,60 +225,64 @@ function castBeam(src, x, y, z, dx, dy, dz) {
   else {
     struck(src, best, src.dmg, c.y > best.y + 1.4); let from = best; const got = [best, e];
     for (let i = 0; i < s.chain; i++) {
-      let n = null, nd = 14; for (const o of mages) { const d = Math.hypot(o.x - from.x, o.y - from.y, o.z - from.z); if (o.alive && o.mode !== 'bus' && !got.includes(o) && d < nd) { n = o; nd = d; } }
+      let n = null, nd = 14; for (const o of mages) { const d = Math.hypot(o.x - from.x, o.y - from.y, o.z - from.z); if (o.alive && foe(e, o) && o.mode !== 'bus' && !got.includes(o) && d < nd) { n = o; nd = d; } }
       if (!n) break; got.push(n); bolt(new THREE.Vector3(from.x, from.y + 1.1, from.z), new THREE.Vector3(n.x, n.y + 1.1, n.z), col); struck(src, n, src.dmg * .65); from = n;
     }
   }
   if (s.splash) explode(src, c.x, c.y, c.z, best);
 }
 function explode(src, x, y, z, skip) {
-  const R = src.s.splash, c = BOOKS[src.k].color; orbFlash(x, y, z, c, R); ring(x, y, z, c, R * 1.1, .4); Dust.puff(x, y, z, c, 12 + R * 4, R * 3, .5, .6, 2); Sound.boom(vol(x, z) * Math.min(1, R / 5));
-  for (const o of mages) if (o !== src.e && o !== skip && o.alive && o.mode !== 'bus') { const d = Math.hypot(o.x - x, o.y + .9 - y, o.z - z); if (d < R + .4) struck(src, o, src.dmg * .7 * (1 - .55 * d / (R + .4))); }
+  const R = src.s.splash, c = BOOKS[src.k].color; orbFlash(x, y, z, c, R); ring(x, y, z, c, R * 1.1, .4); Dust.puff(x, y, z, c, 12 + R * 4, R * 3, .5, .6, 2); sfx('boom', x, z, Math.min(1, R / 5));
+  for (const o of mages) if (foe(src.e, o) && o !== skip && o.alive && o.mode !== 'bus') { const d = Math.hypot(o.x - x, o.y + .9 - y, o.z - z); if (d < R + .4) struck(src, o, src.dmg * .7 * (1 - .55 * d / (R + .4))); }
   for (const w of built.slice()) if (x > w.x0 - R / 2 && x < w.x1 + R / 2 && z > w.z0 - R / 2 && z < w.z1 + R / 2 && y > w.y0 - 1 && y < w.y1 + 1) hitWall(w, src.dmg * .8);
 }
 function struck(src, o, dmg, crit) {
-  const { e, s, k } = src; if (crit) dmg *= 1.4; if (!e.isMe) dmg *= o.isMe ? level.dmg : .2;
+  const { e, s, k } = src; if (crit) dmg *= 1.4; if (e.bot) dmg *= o.bot ? .2 : level.dmg;
   if (!src.hit) { src.hit = true; feedPages(e, src.b, 1); }
   if (s.slow) { o.slowT = 1.6; o.slow = s.slow; }
-  if (s.burn) { o.burnT = 3; o.burn = s.burn * (e.isMe || !o.isMe ? 1 : level.dmg); o.burnBy = e; o.burnK = k; }
+  if (s.burn) { o.burnT = 3; o.burn = s.burn * (e.bot && !o.bot ? level.dmg : 1); o.burnBy = e; o.burnK = k; }
   if (s.leech && e.alive) e.hp = Math.min(100, e.hp + dmg * s.leech);
   if (s.knock) { const d = Math.hypot(o.x - e.x, o.z - e.z) || 1; o.kx += (o.x - e.x) / d * s.knock * .5; o.kz += (o.z - e.z) / d * s.knock * .5; }
-  if (e.isMe) { hooks.hit(o, dmg, crit); Sound.hit(crit); }
+  tell(e, 'hit', o.id, dmg, crit);
   harm(o, dmg, e, k);
 }
 function harm(o, dmg, by, kind) {
   if (!o.alive || o.mode === 'bus') return;
   const sh = kind === 'zone' ? 0 : Math.min(o.shield, dmg); o.shield -= sh; o.hp -= dmg - sh;
   if (by) { o.by = by; if (o.bot && (!o.bot.target || Math.random() < .4)) { o.bot.target = by; o.bot.seen = clock; } if (o.bot && o.paper >= WALL_COST && Math.random() < .12 * o.bot.skill) build(o, 'wall', Math.atan2(o.x - by.x, o.z - by.z)); }
-  if (o.isMe) { hooks.hurt(dmg, by); if (kind !== 'zone' || Math.random() < .3) Sound.hurt(); }
+  tell(o, 'hurt', dmg, kind === 'zone' || dmg < 1);
   if (o.hp <= 0) kill(o, by, kind);
 }
 function kill(o, by, kind) {
-  o.alive = false; o.hp = 0; o.place = mages.filter(m => m.alive).length + 1; scene.remove(o.g);
+  o.alive = false; o.hp = 0; o.place = mages.filter(m => m.alive).length + 1; scene.remove(o.g); if (SERVER) emit('k', o.id, by ? by.id : 0, kind, o.place);
   const c = BOOKS[held(o).kind].color; Dust.puff(o.x, o.y + 1, o.z, c, 60, 8, .5, 1.1, 4); Dust.puff(o.x, o.y + 1, o.z, 0xffffff, 20, 5, .3, 1, 5); ring(o.x, o.y + .3, o.z, c, 4);
   o.books.forEach((b, i) => { if (b.stage || b.kind !== 'arcane') drop('book', o.x + Math.cos(i * 1.7) * 1.4, o.z + Math.sin(i * 1.7) * 1.4, o.y + .3, b); });
   drop('shield', o.x + .8, o.z - 1.2, o.y + .3); if (Math.random() < .5) drop('heal', o.x - 1.2, o.z + .4, o.y + .3); drop('paper', o.x, o.z + 1.7, o.y + .3);
   if (by) { by.elims++; by.mana = 100; by.hp = Math.min(100, by.hp + 20); feedPages(by, held(by), 4); }
   hooks.feed(o, by, kind);
-  if (by?.isMe) { Sound.elim(); hooks.toast('You ' + (BOOKS[kind]?.verb || 'beat') + ' ' + o.name); }
+  if (by) tell(by, 'elim', o.id, kind);
   const left = mages.filter(m => m.alive);
-  if (o.isMe) hooks.died(o, by);
-  if (left.length === 1) { left[0].place = 1; hooks.won(left[0]); }
+  const done = left.length && left.every(m => team(m) === team(left[0]));
+  if (done) for (const m of left) m.place = 1;
+  if (done && allies && o.clan && team(o) === team(left[0])) o.place = 1;
+  if (!o.bot) hooks.died(o, by);
+  if (done) hooks.won(left);
 }
 function stepShots(dt) {
   for (let i = shots.length; i--;) {
     const p = shots[i], { src } = p, s = src.s; p.life -= dt; let dead = p.life <= 0, blast = dead && s.splash > 0;
     if (s.homing && !dead) {
       let t = null, bd = 26; const hv = [p.vx / p.sp, p.vy / p.sp, p.vz / p.sp];
-      for (const o of mages) if (o !== src.e && o.alive && o.mode !== 'bus' && !p.done.includes(o)) { const x = o.x - p.x, y = o.y + 1 - p.y, z = o.z - p.z, d = Math.hypot(x, y, z); if (d < bd && (x * hv[0] + y * hv[1] + z * hv[2]) / d > .55) { bd = d; t = [x / d, y / d, z / d]; } }
+      for (const o of mages) if (foe(src.e, o) && o.alive && o.mode !== 'bus' && !p.done.includes(o)) { const x = o.x - p.x, y = o.y + 1 - p.y, z = o.z - p.z, d = Math.hypot(x, y, z); if (d < bd && (x * hv[0] + y * hv[1] + z * hv[2]) / d > .55) { bd = d; t = [x / d, y / d, z / d]; } }
       if (t) { const k = Math.min(1, s.homing * dt * 1.6); let x = hv[0] + (t[0] - hv[0]) * k, y = hv[1] + (t[1] - hv[1]) * k, z = hv[2] + (t[2] - hv[2]) * k; const l = Math.hypot(x, y, z) || 1; p.vx = x / l * p.sp; p.vy = y / l * p.sp; p.vz = z / l * p.sp; }
     }
     if (src.k === 'stone') p.vy -= 9 * dt;
     const n = Math.max(1, Math.ceil(p.sp * dt / .35));
-    for (let q = 0; q < n && !dead; q++) {
+    if (p.ghost) { p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; blast = false; }
+    else for (let q = 0; q < n && !dead; q++) {
       p.x += p.vx * dt / n; p.y += p.vy * dt / n; p.z += p.vz * dt / n;
       for (const o of mages) {
-        if (o === src.e || !o.alive || o.mode === 'bus' || p.done.includes(o)) continue;
+        if (!foe(src.e, o) || !o.alive || o.mode === 'bus' || p.done.includes(o)) continue;
         const dy = p.y - (o.y + .95), r = .55 + p.size * .8; if (Math.abs(dy) > 1.1 + p.size * .6 || (o.x - p.x) ** 2 + (o.z - p.z) ** 2 > r * r) continue;
         struck(src, o, src.dmg, dy > .5 && !s.homing); p.done.push(o);
         if (s.splash) explode(src, p.x, p.y, p.z, o);
@@ -258,7 +293,8 @@ function stepShots(dt) {
       if (c) { dead = true; if (c.hp) hitWall(c, src.dmg); blast = s.splash > 0; }
     }
     if (blast) explode(src, p.x, p.y, p.z);
-    if (dead) { if (!blast) Dust.puff(p.x, p.y, p.z, BOOKS[src.k].color, 7, 4, .3, .35); scene.remove(p.m); if (src.k === 'stone') p.m.material.dispose(); shots.splice(i, 1); continue; }
+    if (dead) { if (!blast) Dust.puff(p.x, p.y, p.z, BOOKS[src.k].color, 7, 4, .3, .35); dropShot(p); continue; }
+    if (SERVER) continue;
     p.m.position.set(p.x, p.y, p.z); if (src.k === 'stone') p.m.rotation.x += dt * 9;
     if ((p.tail -= dt) < 0) { p.tail = .025; Dust.puff(p.x, p.y, p.z, BOOKS[src.k].color, src.k === 'void' ? 3 : 1, .8, Math.max(.25, p.size * .9), src.k === 'frost' ? .15 : .35); }
   }
@@ -275,23 +311,29 @@ function pageMaterial() {
 function build(e, kind, yaw = e.yaw) {
   if (!e.alive || e.mode !== 'ground' || e.paper < WALL_COST) return false;
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw), alongX = Math.abs(fx) > Math.abs(fz), dir = alongX ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3), sx = alongX ? Math.sign(fx) : 0, sz = alongX ? 0 : Math.sign(fz);
-  const y = Math.max(e.y, groundAt(e.x, e.z, e.y)), L = 4.6; let c, m;
-  pageMat ??= pageMaterial();
+  const y = Math.max(e.y, groundAt(e.x, e.z, e.y)), L = 4.6; let c;
   if (kind === 'wall') {
-    c = box(e.x + sx * 2.1, e.z + sz * 2.1, alongX ? .4 : 4.6, alongX ? 4.6 : .4, y - 1, y + 3.4, { hp: 110 });
-    m = new THREE.Mesh(G.box, pageMat); m.scale.set(c.x1 - c.x0, 4.4, c.z1 - c.z0); m.position.set((c.x0 + c.x1) / 2, y + 1.2, (c.z0 + c.z1) / 2);
+    c = ({ t: 'box', hp: 110, ...span(e.x + sx * 2.1, e.z + sz * 2.1, alongX ? .4 : 4.6, alongX ? 4.6 : .4, y - 1, y + 3.4) });
   } else {
     const cx = e.x + sx * (L / 2 + .5), cz = e.z + sz * (L / 2 + .5);
-    c = addCol({ t: 'ramp', dir, x0: cx - L / 2, x1: cx + L / 2, z0: cz - L / 2, z1: cz + L / 2, y0: y - .05, y1: y + 3.4, hp: 110 });
-    const h = 3.45, len = Math.hypot(L, h); m = new THREE.Mesh(G.box, pageMat); m.scale.set(L, .2, len); m.position.set(cx, y + h / 2 - .15, cz);
-    m.rotation.order = 'YXZ'; m.rotation.y = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][dir]; m.rotation.x = -Math.atan2(h, L);
+    c = { t: 'ramp', dir, hp: 110, ...span(cx, cz, L, L, y - .05, y + 3.4) };
   }
-  m.castShadow = m.receiveShadow = true; scene.add(m); c.mesh = m; built.push(c); e.paper -= WALL_COST;
-  Dust.puff(m.position.x, m.position.y, m.position.z, 0xc9b6ff, 16, 5, .35, .4); if (e.isMe) Sound.build();
+  c.id = ++uid; addWall(c); e.paper -= WALL_COST; tell(e, 'built');
+  Dust.puff((c.x0 + c.x1) / 2, y + 1.5, (c.z0 + c.z1) / 2, 0xc9b6ff, 16, 5, .35, .4);
   if (built.length > 160) breakWall(built[0]);
   return true;
 }
-function breakWall(w) { const i = built.indexOf(w); if (i < 0) return; built.splice(i, 1); removeCol(w); scene.remove(w.mesh); Dust.puff(w.mesh.position.x, w.mesh.position.y, w.mesh.position.z, 0xfff0c8, 26, 6, .4, .7); }
+const span = (x, z, w, d, y0, y1) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0, y1 });
+const packWall = c => [c.id, c.t, c.dir ?? 0, c.x0, c.x1, c.z0, c.z1, c.y0, c.y1].map(r2);
+const unpackWall = ([id, t, dir, x0, x1, z0, z1, y0, y1]) => ({ id, t, dir, x0, x1, z0, z1, y0, y1, hp: 1e9 });
+function addWall(c) {
+  addCol(c); built.push(c); if (SERVER) return emit('W', ...packWall(c));
+  pageMat ??= pageMaterial(); const m = c.mesh = new THREE.Mesh(G.box, pageMat), w = c.x1 - c.x0, h = c.y1 - c.y0, cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2;
+  if (c.t === 'box') { m.scale.set(w, h, c.z1 - c.z0); m.position.set(cx, (c.y0 + c.y1) / 2, cz); }
+  else { m.scale.set(w, .2, Math.hypot(w, h)); m.position.set(cx, c.y0 + h / 2 - .1, cz); m.rotation.order = 'YXZ'; m.rotation.y = [Math.PI / 2, -Math.PI / 2, 0, Math.PI][c.dir]; m.rotation.x = -Math.atan2(h, w); }
+  m.castShadow = m.receiveShadow = true; scene.add(m);
+}
+function breakWall(w) { const i = built.indexOf(w); if (i < 0) return; built.splice(i, 1); removeCol(w); if (SERVER) emit('w', w.id); else scene.remove(w.mesh); Dust.puff((w.x0 + w.x1) / 2, w.y0 + 2, (w.z0 + w.z1) / 2, 0xfff0c8, 26, 6, .4, .7); }
 function hitWall(w, d) { if (w.hp > 0 && (w.hp -= d) <= 0) breakWall(w); }
 
 // ---- loot
@@ -305,21 +347,24 @@ function lootMesh(kind, b) {
   const m = new THREE.Mesh(g, flat); m.castShadow = true; const r = new THREE.Mesh(beamGeo, beamMat[key] ??= addMat(color, .3));
   if (b?.stage) r.scale.set(1 + b.stage * .5, 1 + b.stage * .5, 1 + b.stage * .5); m.add(r); return m;
 }
-function drop(kind, x, z, y, b = null) { const m = lootMesh(kind, b); const l = { kind, x, z, y: groundAt(x, z, y + .3), b, m }; m.position.set(x, l.y, z); scene.add(m); loot.push(l); return l; }
-function lift(l) { const i = loot.indexOf(l); if (i < 0) return false; loot.splice(i, 1); scene.remove(l.m); return true; }
-function randomBook() { const b = makeBook(pick(KINDS.slice(1))); if (Math.random() < .28) { const c = Math.random() * 2 | 0, [n, , m] = BOOKS[b.kind].evo[0][c]; b.stage = 1; b.mods.push(m); b.path.push(n); } return b; }
+function drop(kind, x, z, y, b = null) { return addLoot({ id: ++uid, kind, x, z, y: groundAt(x, z, y + .3), b }); }
+const packLoot = l => [l.id, l.kind, r2(l.x), r2(l.y), r2(l.z), l.b ? packBook(l.b) : 0];
+const unpackLoot = ([id, kind, x, y, z, b]) => ({ id, kind, x, y, z, b: b ? unpackBook(b) : null });
+function addLoot(l) { loot.push(l); if (SERVER) emit('L', ...packLoot(l)); else { l.m = lootMesh(l.kind, l.b); l.m.position.set(l.x, l.y, l.z); scene.add(l.m); } return l; }
+function lift(l) { const i = loot.indexOf(l); if (i < 0) return false; loot.splice(i, 1); if (SERVER) emit('l', l.id); else scene.remove(l.m); return true; }
+function randomBook() { const b = makeBook(pick(KINDS.slice(1))); if (Math.random() < .28) grow(b, Math.random() * 2 | 0); return b; }
 function openChest(l, e) {
-  if (!lift(l)) return; const { x, y, z } = l; Dust.puff(x, y + .8, z, 0xffd045, 40, 7, .4, .8, 4); ring(x, y + .3, z, 0xffd045, 3); if (e.isMe) Sound.pick();
+  if (!lift(l)) return; const { x, y, z } = l; Dust.puff(x, y + .8, z, 0xffd045, 40, 7, .4, .8, 4); ring(x, y + .3, z, 0xffd045, 3); tell(e, 'pick');
   const a = Math.atan2(e.z - z, e.x - x); drop('book', x + Math.cos(a) * .8, z + Math.sin(a) * .8, y, randomBook());
   drop(Math.random() < .7 ? 'shield' : 'heal', x + Math.cos(a + 1.4) * 1.3, z + Math.sin(a + 1.4) * 1.3, y); drop('paper', x + Math.cos(a - 1.4) * 1.3, z + Math.sin(a - 1.4) * 1.3, y);
 }
 function takeBook(e, l) {
   if (!lift(l)) return; const same = e.books.findIndex(b => b.kind === l.b.kind);
-  if (same >= 0 && e.books[same].stage >= l.b.stage) { feedPages(e, e.books[same], 8); if (e.isMe) hooks.toast(title(e.books[same]) + ' absorbed 8 pages'); }
-  else if (same >= 0) { e.books[same] = l.b; if (e.isMe) hooks.toast('Upgraded to ' + title(l.b)); }
-  else if (e.books.length < SLOTS) { e.books.push(l.b); if (e.books.length === 2) e.slot = 1; if (e.isMe) hooks.toast('Found ' + title(l.b)); }
-  else { drop('book', e.x, e.z, e.y, held(e)); e.books[e.slot] = l.b; if (e.isMe) hooks.toast('Swapped for ' + title(l.b)); }
-  dress(e); if (e.isMe) Sound.pick();
+  if (same >= 0 && e.books[same].stage >= l.b.stage) { feedPages(e, e.books[same], 8); tell(e, 'toast', title(e.books[same]) + ' absorbed 8 pages'); }
+  else if (same >= 0) { e.books[same] = l.b; tell(e, 'toast', 'Upgraded to ' + title(l.b)); }
+  else if (e.books.length < SLOTS) { e.books.push(l.b); if (e.books.length === 2) e.slot = 1; tell(e, 'toast', 'Found ' + title(l.b)); }
+  else { drop('book', e.x, e.z, e.y, held(e)); e.books[e.slot] = l.b; tell(e, 'toast', 'Swapped for ' + title(l.b)); }
+  dress(e); tell(e, 'pick');
 }
 const REACH = 2.6;
 function interact(e) { const l = nearLoot(e); if (!l) return false; l.kind === 'chest' ? openChest(l, e) : takeBook(e, l); return true; }
@@ -328,7 +373,7 @@ function autoTake(e) {
   for (const l of loot) {
     if (l.kind === 'chest' || l.kind === 'book' || Math.abs(l.x - e.x) > 1.5 || Math.abs(l.z - e.z) > 1.5 || Math.abs(l.y - e.y) > 1.8) continue;
     if (l.kind === 'shield' && e.shield < 100) e.shield = Math.min(100, e.shield + 50); else if (l.kind === 'heal' && e.hp < 100) e.hp = Math.min(100, e.hp + 50); else if (l.kind === 'paper' && e.paper < MAX_PAPER) e.paper = Math.min(MAX_PAPER, e.paper + 40); else continue;
-    if (e.isMe) { Sound.pick(); hooks.toast({ shield: '+50 shield', heal: '+50 health', paper: '+40 paper' }[l.kind]); }
+    tell(e, 'pick'); tell(e, 'toast', { shield: '+50 shield', heal: '+50 health', paper: '+40 paper' }[l.kind]);
     lift(l); return;
   }
 }
@@ -341,7 +386,7 @@ function botThink(e) {
   if (canEvolve(held(e)) && Math.random() < .35) evolve(e, Math.random() * 2 | 0);
   if (B.target && (!B.target.alive || clock - B.seen > 4)) B.target = null;
   let bd = B.target ? Math.hypot(B.target.x - e.x, B.target.z - e.z) * .7 : clock < 50 ? 18 : 34;
-  for (const o of mages) { if (o === e || !o.alive || o.mode !== 'ground') continue; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd && canSee(e, o)) { if (B.target !== o) B.react = clock + level.react * rnd(.6, 1.4); B.target = o; bd = d; } }
+  for (const o of mages) { if (!foe(e, o) || !o.alive || o.mode !== 'ground') continue; const d = Math.hypot(o.x - e.x, o.z - e.z); if (d < bd && canSee(e, o)) { if (B.target !== o) B.react = clock + level.react * rnd(.6, 1.4); B.target = o; bd = d; } }
   if (B.target && canSee(e, B.target)) { B.seen = clock; B.los = true; } else B.los = false;
   if (B.target && Math.random() < .25) { const w = RANGE, d = bd; let best = e.slot, bs = -1; e.books.forEach((b, i) => { const s = b.stage * 8 + (b.kind === 'arcane' ? 0 : 5) - Math.abs(w[b.kind] - d) * .5; if (s > bs) { bs = s; best = i; } }); if (best !== e.slot) { e.slot = best; dress(e); } }
   const danger = Math.hypot(e.x - zone.nx, e.z - zone.nz) > zone.nr * .92 && (zone.shrink || zone.t < 16);
@@ -370,7 +415,7 @@ function stepBot(e, dt) {
       if (!B.fleeing) { wx = dx / d * k - dz / d * B.strafe * .8; wz = dz / d * k + dx / d * B.strafe * .8; }
       const reach = s.beam || s.speed * s.life;
       if (clock > (B.react || 0) && d < reach && e.cd <= 0 && e.mana > s.cost) {
-        const lead = s.beam ? 0 : Math.min(1, d / s.speed) * .8, er = d * level.err / B.skill * (T.isMe ? 1.2 : .8);
+        const lead = s.beam ? 0 : Math.min(1, d / s.speed) * .8, er = d * level.err / B.skill * (T.bot ? .8 : 1.2);
         e.yaw = face; cast(e, T.x + T.vx * lead + rnd(-er, er), T.y + (s.splash ? .4 : 1) + rnd(-er, er) * .6, T.z + T.vz * lead + rnd(-er, er)); e.cd *= rnd(1, 1.7) / Math.min(1, B.skill);
       }
     } else if (!B.fleeing) { wx = dx / d; wz = dz / d; }
@@ -388,7 +433,7 @@ function stepZone(dt) {
   zone.t -= dt;
   if (zone.shrink) { const S = STORM[zone.i], k = clamp(1 - zone.t / S[1], 0, 1); zone.r = lerp(zone.fr, zone.nr, k); zone.x = lerp(zone.fx, zone.nx, k); zone.z = lerp(zone.fz, zone.nz, k); }
   if (zone.t > 0) return;
-  if (!zone.shrink) { zone.shrink = true; zone.t = STORM[zone.i][1]; zone.fr = zone.r; zone.fx = zone.x; zone.fz = zone.z; hooks.toast('The storm is closing in'); return; }
+  if (!zone.shrink) { zone.shrink = true; zone.t = STORM[zone.i][1]; zone.fr = zone.r; zone.fx = zone.x; zone.fz = zone.z; for (const e of mages) tell(e, 'toast', 'The storm is closing in'); return; }
   if (zone.i === STORM.length - 1) { zone.t = 1e9; zone.shrink = false; return; }
   zone.i++; zone.shrink = false; zone.t = STORM[zone.i][0]; nextZone();
 }
@@ -396,19 +441,19 @@ function nextZone() {
   const S = STORM[zone.i]; zone.nr = S[2]; zone.dps = S[3];
   for (let k = 0; k < 30; k++) { const a = rnd(6.283), r = rnd() * Math.max(0, zone.r - zone.nr) * .55; zone.nx = zone.x + Math.cos(a) * r; zone.nz = zone.z + Math.sin(a) * r; if (Math.hypot(zone.nx, zone.nz) < 115 && heightAt(zone.nx, zone.nz) > 1.5) break; }
 }
+function stepBus(dt) {
+  if (!bus.on) return;
+  bus.t += dt; const d = bus.t * bus.speed - bus.len / 2; bus.x = bus.ox + bus.dx * d; bus.z = bus.oz + bus.dz * d;
+  if (d > bus.len / 2 - 12) for (const e of mages) if (e.mode === 'bus' && (!net || e.isMe)) e.mode = 'fall';
+  if (d > bus.len / 2 + 60) bus.on = false;
+}
 function stepMatch(dt) {
-  clock += dt; stepZone(dt);
-  if (bus.mesh.visible) {
-    bus.t += dt; const d = bus.t * bus.speed - bus.len / 2; bus.x = bus.ox + bus.dx * d; bus.z = bus.oz + bus.dz * d; bus.mesh.position.set(bus.x, bus.y + 1.5 + Math.sin(clock * 2) * .6, bus.z);
-    bus.wings.forEach((w, i) => { w.rotation.z = (i ? 1 : -1) * (.28 + Math.sin(clock * 5) * .22); });
-    if (d > bus.len / 2 - 12) for (const e of mages) if (e.mode === 'bus') e.mode = 'fall';
-    if (d > bus.len / 2 + 60) bus.mesh.visible = false;
-  }
+  clock += dt; stepZone(dt); stepBus(dt);
   for (const e of mages) {
     if (!e.alive) continue;
     e.cd -= dt; e.mana = Math.min(100, e.mana + 15 * dt); e.slowT -= dt;
     if (e.bot) stepBot(e, dt);
-    moveMage(e, dt);
+    if (!e.linked || e.mode === 'bus') moveMage(e, dt);          // connected players move themselves; the server checks them
     if (e.mode === 'ground') {
       autoTake(e);
       if (e.burnT > 0) { e.burnT -= dt; if (Math.random() < dt * 14) Dust.puff(e.x, e.y + rnd(.3, 1.6), e.z, BOOKS[e.burnK].color, 1, 1, .4, .5, 2); harm(e, e.burn * dt, e.burnBy, e.burnK); }
@@ -417,4 +462,23 @@ function stepMatch(dt) {
     if (e.alive) pose(e, dt);
   }
   stepShots(dt);
+}
+function clearMatch() {
+  for (const e of mages) scene.remove(e.g); mages.length = 0; if (!SERVER) for (const s of shots) scene.remove(s.m); shots.length = 0; if (!SERVER) for (const l of loot) scene.remove(l.m); loot.length = 0;
+  while (built.length) breakWall(built[0]);
+}
+// people: options for makeMage. Computer mages fill the island up to `total`.
+function setupMatch(people, total) {
+  clearMatch(); clock = 0;
+  Object.assign(zone, { x: 0, z: 0, r: 215, fx: 0, fz: 0, fr: 215, i: 0, t: STORM[0][0], shrink: false }); nextZone();
+  const a = rnd(6.283), o = rnd(-45, 45); Object.assign(bus, { on: true, t: 0, dx: Math.cos(a), dz: Math.sin(a), ox: -Math.sin(a) * o, oz: Math.cos(a) * o }); bus.x = bus.ox - bus.dx * bus.len / 2; bus.z = bus.oz - bus.dz * bus.len / 2;
+  for (const p of people) mages.push(makeMage(p));
+  const names = NAMES.slice().sort(() => Math.random() - .5);
+  for (let i = 0; mages.length < total; i++) {
+    const e = makeMage({ name: names[i % names.length], robe: pick(ROBES) }), p = pick(POIS), q = rnd(6.283), r = Math.sqrt(Math.random()) * 30; e.bot.land = Math.random() < .75 ? { x: p.x + Math.cos(q) * r, z: p.z + Math.sin(q) * r } : { x: Math.cos(q) * r * 4, z: Math.sin(q) * r * 4 };
+    const along = (e.bot.land.x - bus.ox) * bus.dx + (e.bot.land.z - bus.oz) * bus.dz; e.bot.jumpAt = clamp((along + bus.len / 2 - 25) / bus.speed + rnd(-1, 1), .8, bus.len / bus.speed - 1); mages.push(e);
+  }
+  for (const e of mages) { e.mode = 'bus'; e.ground = false; e.x = bus.x; e.z = bus.z; e.y = bus.y; dress(e); pose(e, 0); }
+  for (const [x, z, y] of chestSpots) drop('chest', x, z, y);
+  for (let i = 0, n = 0; i < 900 && n < 95; i++) { const p = Math.random() < .7 ? pick(POIS) : null, q = rnd(6.283), r = Math.sqrt(Math.random()), x = p ? p.x + Math.cos(q) * r * p.r : Math.cos(q) * r * 150, z = p ? p.z + Math.sin(q) * r * p.r : Math.sin(q) * r * 150, y = heightAt(x, z); if (y < 1 || solidAt(x, y + .5, z)) continue; n++; n % 5 < 2 ? drop('book', x, z, y, randomBook()) : drop(n % 5 === 2 ? 'shield' : n % 5 === 3 ? 'heal' : 'paper', x, z, y); }
 }

@@ -26,7 +26,7 @@ const Match = {
       m: mages.filter(m => m.alive).map(m => [m.id, r2(m.x), r2(m.y), r2(m.z), r2(m.yaw), MODES.indexOf(m.mode), KINDS.indexOf(held(m).kind), held(m).stage]), e: wire.slice() }; wire.length = 0; return s;
   },
   own(e) {
-    const books = JSON.stringify(e.books.map(packBook)), p = { me: [e.hp, e.shield, e.mana, e.paper, e.slowT > 0 ? e.slow : 0, e.elims, e.casts, e.evos].map(r2), slot: e.slot, pv: e.out.splice(0) };
+    const books = JSON.stringify(e.books.map(packBook)), p = { me: [e.hp, e.shield, e.mana, e.slowT > 0 ? e.slow : 0, e.elims, e.casts, e.evos].map(r2), slot: e.slot, pv: e.out.splice(0) };
     if (books !== e.sent) { e.sent = books; p.bk = books; } return p;
   },
   input(e, m) {
@@ -43,7 +43,6 @@ const Match = {
     else if (m.t === 'slot') { if (e.books[m.i] && m.i !== e.slot) { e.slot = m.i; e.cd = Math.max(e.cd, .1); } }
     else if (m.t === 'evo') { if (m.i === 0 || m.i === 1) evolve(e, m.i); }
     else if (m.t === 'take') interact(e);
-    else if (m.t === 'build') { if (ok(m.yaw) && clock > (e.buildAt || 0)) { e.buildAt = clock + .12; build(e, m.k === 'ramp' ? 'ramp' : 'wall', m.yaw); } }
     else if (m.t === 'jump') { if (e.mode === 'bus') e.mode = 'fall'; }
   },
 };

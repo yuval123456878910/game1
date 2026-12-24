@@ -2,10 +2,10 @@
 // The public game server. Pages hosted elsewhere link here for online play.
 const ONLINE_URL = 'https://grimoire-royale.onrender.com';
 // Balance and content. `mods` in an evolution: MUL keys multiply the book's stat, the rest are added.
-const MUL = new Set(['dmg', 'cd', 'speed', 'size', 'life', 'cost']);
+const MUL = new Set(['dmg', 'cd', 'speed', 'size', 'life', 'cost', 'wide', 'tough']);
 const PAGES = [8, 18, 30];            // pages needed for each evolution (1 per cast, +1 when it hits)
 const ROMAN = ['I', 'II', 'III', 'IV'];
-const SLOTS = 4, MAX_PAPER = 200, WALL_COST = 10;
+const SLOTS = 4, SPECIAL_CHANCE = .1;       // how often a found book is a special one
 
 const BOOKS = {
   arcane: { name: 'Apprentice Primer', verb: 'outcast', color: 0xff5fc4, blurb: 'Quick bolts that never let you down.',
@@ -50,10 +50,25 @@ const BOOKS = {
       [['Double Bud', 'Two thorns per cast', { n: 1, dmg: .65 }], ['Rich Soil', 'Heals much more', { leech: .3 }]],
       [['Poison Ivy', 'Thorns poison', { burn: 5 }], ['Spring Rush', 'Cast 30% faster', { cd: .7, cost: .75 }]],
       [['World Tree', 'Three more thorns', { n: 3, dmg: .7 }], ['Venus Trap', 'Thorns burst and slow', { splash: 3, slow: .4, dmg: 1.35 }]]] },
+  // Special books: the only way to build. They do no damage and are only found on the island.
+  wall: { name: 'Rampart Scroll', special: true, verb: 'walled in', color: 0xe0a100, blurb: 'Every cast raises a wall in front of you.',
+    base: { build: 'wall', dmg: 0, cd: .6, cost: 22, speed: 1, size: .3, life: 1, n: 1, wide: 1, tough: 1, guard: 0, shove: 0, extra: 0 },
+    evo: [
+      [['Thick Cover', 'Walls are twice as strong', { tough: 2 }], ['Long Page', 'Walls are 60% wider', { wide: 1.6 }]],
+      [['Quick Draft', 'Cast 35% faster for less mana', { cd: .65, cost: .7 }], ['Slam', 'New walls shove rivals away', { shove: 18 }]],
+      [['Fortress', 'Walls on three sides at once', { extra: 1 }], ['Guardian', 'Each wall gives you 20 shield', { guard: 20 }]]] },
+  stairs: { name: 'Stairway Saga', special: true, verb: 'climbed over', color: 0x12b5a2, blurb: 'Every cast raises a ramp to climb.',
+    base: { build: 'ramp', dmg: 0, cd: .5, cost: 18, speed: 1, size: .3, life: 1, n: 1, wide: 1, tough: 1, guard: 0, shove: 0, extra: 0 },
+    evo: [
+      [['Oak Steps', 'Ramps are twice as strong', { tough: 2 }], ['Grand Stair', 'Ramps are 60% wider', { wide: 1.6 }]],
+      [['Sprint Writer', 'Cast 35% faster for less mana', { cd: .65, cost: .7 }], ['Landslip', 'New ramps shove rivals away', { shove: 18 }]],
+      [['Sky Stairs', 'Two flights at once', { extra: 1 }], ['High Ground', 'Each ramp gives you 20 shield', { guard: 20 }]]] },
 };
-const KINDS = Object.keys(BOOKS);
+const KINDS = Object.keys(BOOKS), SPECIAL = KINDS.filter(k => BOOKS[k].special), FIGHT = KINDS.filter(k => !BOOKS[k].special);
 
 const ICONS = {
+  wall: '<path d="M2 4h9v5H2zM13 4h9v5h-9zM2 11h4v5H2zM8 11h8v5H8zM18 11h4v5h-4zM2 18h9v4H2zM13 18h9v4h-9z"/>',
+  stairs: '<path d="M2 22v-5h5v-5h5V7h5V2h5v20z"/>',
   arcane: '<path d="M12 1l2.600 8.400L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z"/>',
   ember: '<path d="M12 1c1 5 7 7 7 13a7 7 0 0 1-14 0c0-3 2-5 2.500-8 1.500 1 2.500 2 3 4C12 7.500 12.500 4 12 1z"/>',
   frost: '<g stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17"/></g>',

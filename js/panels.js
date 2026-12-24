@@ -23,6 +23,7 @@ const Panels = {
     $('go').hidden = r.pub || !r.host || r.playing;
     Hud.set('lobbys', r.playing ? `Match in progress, ${r.left} still standing. You join the next one.` : r.pub ? (r.wait ? `Starting in ${r.wait}. Computer mages fill the empty places.` : 'Getting ready') : r.host ? (r.who.length < 2 ? 'Send the invite link to your friends, then start.' : 'Start when everyone is in.') : 'Waiting for the host to start.');
   },
+  account(p) { $('acctin').hidden = !p.user; $('acctout').hidden = !!p.user; if (p.user) Hud.set('acctname', 'Signed in as ' + p.user); },
   clan(c, top) {
     $('clannew').hidden = !!c; $('clanmine').hidden = !c;
     if (c) this.html('clanmine', `<h3>${this.tag(c.tag)}${esc(c.name)}</h3><p>Invite code <b class="code">${c.code}</b><button data-do="copyclan">Copy</button></p><p>${c.wins} ${c.wins === 1 ? 'win' : 'wins'}, ${c.elims} eliminations</p><ul class="who">${c.members.map(m => `<li class="${m.on ? 'on' : ''}"><i></i><b>${esc(m.name)}</b><span>${m.owner ? 'Founder, ' : ''}${m.wins} ${m.wins === 1 ? 'win' : 'wins'}</span></li>`).join('')}</ul><button data-do="clanleave">Leave clan</button>`);

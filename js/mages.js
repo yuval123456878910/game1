@@ -116,7 +116,7 @@ function addModel(robe) {
 // o: { name, robe, isMe, books, clan, tag, human }
 function makeMage(o) {
   const { name, robe, isMe = false } = o, human = isMe || !!o.human, books = o.books?.length ? o.books : [makeBook('arcane')];
-  return { ...(SERVER ? {} : addModel(robe)), id: o.id ?? ++uid, name, robe, isMe, clan: o.clan || '', tag: o.tag || '', mine: books.slice(), out: SERVER && human ? [] : null, linked: false, bud: 5, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, ground: true, mode: 'ground', hp: 100, shield: 0, mana: 100, paper: 40, alive: true, elims: 0, casts: 0, evos: 0,
+  return { ...(SERVER ? {} : addModel(robe)), id: o.id ?? ++uid, name, robe, isMe, clan: o.clan || '', tag: o.tag || '', mine: books.slice(), out: SERVER && human ? [] : null, linked: false, bud: 5, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, kx: 0, kz: 0, yaw: 0, pitch: 0, ground: true, mode: 'ground', hp: 100, shield: 0, mana: 100, alive: true, elims: 0, casts: 0, evos: 0,
     books, slot: 0, cd: 0, slowT: 0, slow: 0, burnT: 0, burn: 0, burnBy: null, burnK: 'ember', walk: 0, castT: 0, by: null, wishX: 0, wishZ: 0, jump: false, place: 0,
     bot: human ? null : { think: rnd(.4), target: null, goal: null, goalT: 0, strafe: 1, strafeT: 0, skill: rnd(.75, 1.35), jumpAt: 0, stuck: 0, dodge: 0, dodgeA: 0, seen: 0, bad: null } };
 }
@@ -192,7 +192,8 @@ function cast(e, tx, ty, tz) {
   e.cd = (e.linked ? Math.max(-.05, e.cd) : 0) + s.cd; e.mana = Math.max(0, e.mana - s.cost); e.castT = 1; e.casts++; b.uses++;
   const [x, y, z] = handPos(e); let dx = tx - x, dy = ty - y, dz = tz - z; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
   const src = { e, b, hit: false, s, k: b.kind, dmg: s.dmg * power(b) };
-  if (s.beam) castBeam(src, x, y, z, dx, dy, dz);
+  if (s.build) raise(e, s);
+  else if (s.beam) castBeam(src, x, y, z, dx, dy, dz);
   else for (let i = 0; i < s.n; i++) {
     let a = (i - (s.n - 1) / 2) * .055, v = 0;
     if (s.scatter) { a = rnd(-1, 1) * s.scatter * 1.6; v = rnd(-1, 1) * s.scatter; }
@@ -249,7 +250,7 @@ function struck(src, o, dmg, crit) {
 function harm(o, dmg, by, kind) {
   if (!o.alive || o.mode === 'bus') return;
   const sh = kind === 'zone' ? 0 : Math.min(o.shield, dmg); o.shield -= sh; o.hp -= dmg - sh;
-  if (by) { o.by = by; if (o.bot && (!o.bot.target || Math.random() < .4)) { o.bot.target = by; o.bot.seen = clock; } if (o.bot && o.paper >= WALL_COST && Math.random() < .12 * o.bot.skill) build(o, 'wall', Math.atan2(o.x - by.x, o.z - by.z)); }
+  if (by) { o.by = by; if (o.bot && (!o.bot.target || Math.random() < .4)) { o.bot.target = by; o.bot.seen = clock; } }
   tell(o, 'hurt', dmg, kind === 'zone' || dmg < 1);
   if (o.hp <= 0) kill(o, by, kind);
 }
@@ -257,7 +258,7 @@ function kill(o, by, kind) {
   o.alive = false; o.hp = 0; o.place = mages.filter(m => m.alive).length + 1; scene.remove(o.g); if (SERVER) emit('k', o.id, by ? by.id : 0, kind, o.place);
   const c = BOOKS[held(o).kind].color; Dust.puff(o.x, o.y + 1, o.z, c, 60, 8, .5, 1.1, 4); Dust.puff(o.x, o.y + 1, o.z, 0xffffff, 20, 5, .3, 1, 5); ring(o.x, o.y + .3, o.z, c, 4);
   o.books.forEach((b, i) => { if (b.stage || b.kind !== 'arcane') drop('book', o.x + Math.cos(i * 1.7) * 1.4, o.z + Math.sin(i * 1.7) * 1.4, o.y + .3, b); });
-  drop('shield', o.x + .8, o.z - 1.2, o.y + .3); if (Math.random() < .5) drop('heal', o.x - 1.2, o.z + .4, o.y + .3); drop('paper', o.x, o.z + 1.7, o.y + .3);
+  drop('shield', o.x + .8, o.z - 1.2, o.y + .3); if (Math.random() < .5) drop('heal', o.x - 1.2, o.z + .4, o.y + .3);
   if (by) { by.elims++; by.mana = 100; by.hp = Math.min(100, by.hp + 20); feedPages(by, held(by), 4); }
   hooks.feed(o, by, kind);
   if (by) tell(by, 'elim', o.id, kind);
@@ -300,7 +301,7 @@ function stepShots(dt) {
   }
 }
 
-// ---- conjured paper walls and ramps
+// ---- walls and ramps
 let pageMat;
 function pageMaterial() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
@@ -308,20 +309,20 @@ function pageMaterial() {
   g.lineWidth = 3; for (let i = 0; i < 7; i++) { g.beginPath(); for (let x = 18; x < 110 - (i % 3) * 14; x += 5) g.lineTo(x, 24 + i * 13 + Math.sin(x * .9 + i * 5) * 2.6); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshLambertMaterial({ map: t, emissive: 0x5a3fb0, emissiveIntensity: .25, side: THREE.DoubleSide });
 }
-function build(e, kind, yaw = e.yaw) {
-  if (!e.alive || e.mode !== 'ground' || e.paper < WALL_COST) return false;
-  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), alongX = Math.abs(fx) > Math.abs(fz), dir = alongX ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3), sx = alongX ? Math.sign(fx) : 0, sz = alongX ? 0 : Math.sign(fz);
-  const y = Math.max(e.y, groundAt(e.x, e.z, e.y)), L = 4.6; let c;
-  if (kind === 'wall') {
-    c = ({ t: 'box', hp: 110, ...span(e.x + sx * 2.1, e.z + sz * 2.1, alongX ? .4 : 4.6, alongX ? 4.6 : .4, y - 1, y + 3.4) });
-  } else {
-    const cx = e.x + sx * (L / 2 + .5), cz = e.z + sz * (L / 2 + .5);
-    c = { t: 'ramp', dir, hp: 110, ...span(cx, cz, L, L, y - .05, y + 3.4) };
+// Special books only: s is the held book's stats.
+function raise(e, s) {
+  const y = Math.max(e.y, groundAt(e.x, e.z, e.y)), W = 4.6 * s.wide, L = 4.6, hp = 110 * s.tough, turns = s.build === 'wall' && s.extra ? [0, 1.5708, -1.5708] : [0];
+  for (const t of turns) {
+    const fx = -Math.sin(e.yaw + t), fz = -Math.cos(e.yaw + t), ax = Math.abs(fx) > Math.abs(fz), dir = ax ? (fx > 0 ? 0 : 1) : (fz > 0 ? 2 : 3), sx = ax ? Math.sign(fx) : 0, sz = ax ? 0 : Math.sign(fz);
+    if (s.build === 'wall') { const d = turns.length > 1 ? W / 2 : 2.1; putUp({ t: 'box', hp, ...span(e.x + sx * d, e.z + sz * d, ax ? .4 : W, ax ? W : .4, y - 1, y + 3.4) }); }
+    else for (let i = 0; i <= s.extra; i++) { const d = L / 2 + .5 + i * L, h = y + i * 3.45; putUp({ t: 'ramp', dir, hp, ...span(e.x + sx * d, e.z + sz * d, ax ? L : W, ax ? W : L, h - .05, h + 3.4) }); }
   }
-  c.id = ++uid; addWall(c); e.paper -= WALL_COST; tell(e, 'built');
-  Dust.puff((c.x0 + c.x1) / 2, y + 1.5, (c.z0 + c.z1) / 2, 0xc9b6ff, 16, 5, .35, .4);
+  if (s.guard) e.shield = Math.min(100, e.shield + s.guard);
+  if (s.shove) { ring(e.x, e.y + .4, e.z, 0xffe9a8, 6, .4); for (const o of mages) { const d = Math.hypot(o.x - e.x, o.z - e.z); if (foe(e, o) && o.alive && o.mode === 'ground' && d < 7 && Math.abs(o.y - e.y) < 4) { o.kx += (o.x - e.x) / (d || 1) * s.shove; o.kz += (o.z - e.z) / (d || 1) * s.shove; } } }
+}
+function putUp(c) {
+  c.id = ++uid; addWall(c); Dust.puff((c.x0 + c.x1) / 2, c.y0 + 2, (c.z0 + c.z1) / 2, 0xffe9a8, 16, 5, .35, .4);
   if (built.length > 160) breakWall(built[0]);
-  return true;
 }
 const span = (x, z, w, d, y0, y1) => ({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0, y1 });
 const packWall = c => [c.id, c.t, c.dir ?? 0, c.x0, c.x1, c.z0, c.z1, c.y0, c.y1].map(r2);
@@ -339,30 +340,29 @@ function hitWall(w, d) { if (w.hp > 0 && (w.hp -= d) <= 0) breakWall(w); }
 // ---- loot
 const lootGeo = {}, beamGeo = new THREE.CylinderGeometry(.22, .22, 5, 8, 1, true).translate(0, 2.6, 0), beamMat = {};
 function lootMesh(kind, b) {
-  const key = kind === 'book' ? b.kind : kind, color = { chest: 0xffd045, shield: 0x4db8ff, heal: 0xff5577, paper: 0xfff0c0 }[kind] ?? BOOKS[b.kind].color;
+  const key = kind === 'book' ? b.kind : kind, color = { chest: 0xffd045, shield: 0x4db8ff, heal: 0xff5577 }[kind] ?? BOOKS[b.kind].color;
   const g = lootGeo[key] ??= kind === 'book' ? new Build().add(G.box, color, 0, .5, 0, .8, 1, .1).add(G.box, 0xfff3d6, .03, .5, .12, .72, .92, .16).add(G.box, color, 0, .5, .24, .8, 1, .1).add(G.box, color, -.4, .5, .12, .1, 1, .32).add(G.rock, 0xffffff, 0, .5, .3, .16).geo()
     : kind === 'chest' ? new Build().add(G.box, 0x8a4b2a, 0, .4, 0, 1.4, .8, .9).add(G.cyl, 0xa85c32, 0, .8, 0, .46, 1.4, .46, 0, 0, Math.PI / 2).add(G.box, 0xffd045, -.5, .55, 0, .14, 1.32, 1).add(G.box, 0xffd045, .5, .55, 0, .14, 1.32, 1).add(G.box, 0xffd045, 0, .7, .47, .3, .36, .1).geo()
-    : kind === 'paper' ? new Build().add(G.box, 0xfff3d6, 0, .25, 0, .6, .12, .8, .2).add(G.box, 0xffffff, 0, .4, 0, .6, .12, .8, -.2).add(G.box, 0xfff3d6, 0, .55, 0, .6, .12, .8, .1).geo()
     : new Build().add(G.fine, color, 0, .36, 0, .34).add(G.cyl, 0xe8f6ff, 0, .72, 0, .13, .26, .13).add(G.cyl, 0xa8703c, 0, .9, 0, .15, .14, .15).geo();
   const m = new THREE.Mesh(g, flat); m.castShadow = true; const r = new THREE.Mesh(beamGeo, beamMat[key] ??= addMat(color, .3));
-  if (b?.stage) r.scale.set(1 + b.stage * .5, 1 + b.stage * .5, 1 + b.stage * .5); m.add(r); return m;
+  if (b && BOOKS[b.kind].special) r.scale.set(2.6, 1.7, 2.6); else if (b?.stage) r.scale.set(1 + b.stage * .5, 1 + b.stage * .5, 1 + b.stage * .5); m.add(r); return m;
 }
 function drop(kind, x, z, y, b = null) { return addLoot({ id: ++uid, kind, x, z, y: groundAt(x, z, y + .3), b }); }
 const packLoot = l => [l.id, l.kind, r2(l.x), r2(l.y), r2(l.z), l.b ? packBook(l.b) : 0];
 const unpackLoot = ([id, kind, x, y, z, b]) => ({ id, kind, x, y, z, b: b ? unpackBook(b) : null });
 function addLoot(l) { loot.push(l); if (SERVER) emit('L', ...packLoot(l)); else { l.m = lootMesh(l.kind, l.b); l.m.position.set(l.x, l.y, l.z); scene.add(l.m); } return l; }
 function lift(l) { const i = loot.indexOf(l); if (i < 0) return false; loot.splice(i, 1); if (SERVER) emit('l', l.id); else scene.remove(l.m); return true; }
-function randomBook() { const b = makeBook(pick(KINDS.slice(1))); if (Math.random() < .28) grow(b, Math.random() * 2 | 0); return b; }
+function randomBook() { const b = makeBook(pick(Math.random() < SPECIAL_CHANCE ? SPECIAL : FIGHT.slice(1))); if (Math.random() < .28) grow(b, Math.random() * 2 | 0); return b; }
 function openChest(l, e) {
   if (!lift(l)) return; const { x, y, z } = l; Dust.puff(x, y + .8, z, 0xffd045, 40, 7, .4, .8, 4); ring(x, y + .3, z, 0xffd045, 3); tell(e, 'pick');
   const a = Math.atan2(e.z - z, e.x - x); drop('book', x + Math.cos(a) * .8, z + Math.sin(a) * .8, y, randomBook());
-  drop(Math.random() < .7 ? 'shield' : 'heal', x + Math.cos(a + 1.4) * 1.3, z + Math.sin(a + 1.4) * 1.3, y); drop('paper', x + Math.cos(a - 1.4) * 1.3, z + Math.sin(a - 1.4) * 1.3, y);
+  drop(Math.random() < .7 ? 'shield' : 'heal', x + Math.cos(a + 1.4) * 1.3, z + Math.sin(a + 1.4) * 1.3, y);
 }
 function takeBook(e, l) {
   if (!lift(l)) return; const same = e.books.findIndex(b => b.kind === l.b.kind);
   if (same >= 0 && e.books[same].stage >= l.b.stage) { feedPages(e, e.books[same], 8); tell(e, 'toast', title(e.books[same]) + ' absorbed 8 pages'); }
   else if (same >= 0) { e.books[same] = l.b; tell(e, 'toast', 'Upgraded to ' + title(l.b)); }
-  else if (e.books.length < SLOTS) { e.books.push(l.b); if (e.books.length === 2) e.slot = 1; tell(e, 'toast', 'Found ' + title(l.b)); }
+  else if (e.books.length < SLOTS) { e.books.push(l.b); if (e.books.length === 2) e.slot = 1; tell(e, 'toast', BOOKS[l.b.kind].special ? 'Special book: cast to build' : 'Found ' + title(l.b)); }
   else { drop('book', e.x, e.z, e.y, held(e)); e.books[e.slot] = l.b; tell(e, 'toast', 'Swapped for ' + title(l.b)); }
   dress(e); tell(e, 'pick');
 }
@@ -372,8 +372,8 @@ function nearLoot(e) { let b = null, bd = REACH; for (const l of loot) if (l.kin
 function autoTake(e) {
   for (const l of loot) {
     if (l.kind === 'chest' || l.kind === 'book' || Math.abs(l.x - e.x) > 1.5 || Math.abs(l.z - e.z) > 1.5 || Math.abs(l.y - e.y) > 1.8) continue;
-    if (l.kind === 'shield' && e.shield < 100) e.shield = Math.min(100, e.shield + 50); else if (l.kind === 'heal' && e.hp < 100) e.hp = Math.min(100, e.hp + 50); else if (l.kind === 'paper' && e.paper < MAX_PAPER) e.paper = Math.min(MAX_PAPER, e.paper + 40); else continue;
-    tell(e, 'pick'); tell(e, 'toast', { shield: '+50 shield', heal: '+50 health', paper: '+40 paper' }[l.kind]);
+    if (l.kind === 'shield' && e.shield < 100) e.shield = Math.min(100, e.shield + 50); else if (l.kind === 'heal' && e.hp < 100) e.hp = Math.min(100, e.hp + 50); else continue;
+    tell(e, 'pick'); tell(e, 'toast', { shield: '+50 shield', heal: '+50 health' }[l.kind]);
     lift(l); return;
   }
 }
@@ -390,12 +390,12 @@ function botThink(e) {
   if (B.target && canSee(e, B.target)) { B.seen = clock; B.los = true; } else B.los = false;
   if (B.target && Math.random() < .25) { const w = RANGE, d = bd; let best = e.slot, bs = -1; e.books.forEach((b, i) => { const s = b.stage * 8 + (b.kind === 'arcane' ? 0 : 5) - Math.abs(w[b.kind] - d) * .5; if (s > bs) { bs = s; best = i; } }); if (best !== e.slot) { e.slot = best; dress(e); } }
   const danger = Math.hypot(e.x - zone.nx, e.z - zone.nz) > zone.nr * .92 && (zone.shrink || zone.t < 16);
-  const l = nearLoot(e); if (l && (l.kind === 'chest' || !e.books.some(b => b.kind === l.b.kind) && e.books.length < SLOTS || Math.random() < .1)) interact(e);
+  const l = nearLoot(e); if (l && (l.kind === 'chest' || !BOOKS[l.b.kind].special) && (l.kind === 'chest' || !e.books.some(b => b.kind === l.b.kind) && e.books.length < SLOTS || Math.random() < .1)) interact(e);
   if (danger) { if (!B.fleeing || clock > B.goalT) { const a = rnd(6.283), r = Math.sqrt(Math.random()) * zone.nr * .7; B.goal = { x: zone.nx + Math.cos(a) * r, z: zone.nz + Math.sin(a) * r }; B.goalT = clock + 14; B.fleeing = true; } return; }
   B.fleeing = false;
   if (B.goal && (clock > B.goalT || Math.hypot(B.goal.x - e.x, B.goal.z - e.z) < 1.8 || (B.goal.loot && !loot.includes(B.goal.loot)))) { if (B.goal.loot && clock > B.goalT) B.bad = B.goal.loot; B.goal = null; }
   if (!B.goal) {
-    let g = null, gd = 36; for (const k of loot) if (k !== B.bad && Math.abs(k.y - e.y) < 5 && (k.kind !== 'book' || e.books.length < SLOTS)) { const d = Math.hypot(k.x - e.x, k.z - e.z); if (d < gd && Math.hypot(k.x - zone.nx, k.z - zone.nz) < zone.nr) { gd = d; g = k; } }
+    let g = null, gd = 36; for (const k of loot) if (k !== B.bad && Math.abs(k.y - e.y) < 5 && (k.kind !== 'book' || e.books.length < SLOTS && !BOOKS[k.b.kind].special)) { const d = Math.hypot(k.x - e.x, k.z - e.z); if (d < gd && Math.hypot(k.x - zone.nx, k.z - zone.nz) < zone.nr) { gd = d; g = k; } }
     if (g) { B.goal = { x: g.x, z: g.z, loot: g }; B.goalT = clock + 8; }
     else { const p = pick(POIS), a = rnd(6.283), r = Math.sqrt(Math.random()) * zone.nr * .8, inside = Math.hypot(p.x - zone.nx, p.z - zone.nz) < zone.nr; B.goal = inside && Math.random() < .5 ? { x: p.x + rnd(-15, 15), z: p.z + rnd(-15, 15) } : { x: zone.nx + Math.cos(a) * r, z: zone.nz + Math.sin(a) * r }; B.goalT = clock + 16; }
   }
@@ -480,5 +480,5 @@ function setupMatch(people, total) {
   }
   for (const e of mages) { e.mode = 'bus'; e.ground = false; e.x = bus.x; e.z = bus.z; e.y = bus.y; dress(e); pose(e, 0); }
   for (const [x, z, y] of chestSpots) drop('chest', x, z, y);
-  for (let i = 0, n = 0; i < 900 && n < 95; i++) { const p = Math.random() < .7 ? pick(POIS) : null, q = rnd(6.283), r = Math.sqrt(Math.random()), x = p ? p.x + Math.cos(q) * r * p.r : Math.cos(q) * r * 150, z = p ? p.z + Math.sin(q) * r * p.r : Math.sin(q) * r * 150, y = heightAt(x, z); if (y < 1 || solidAt(x, y + .5, z)) continue; n++; n % 5 < 2 ? drop('book', x, z, y, randomBook()) : drop(n % 5 === 2 ? 'shield' : n % 5 === 3 ? 'heal' : 'paper', x, z, y); }
+  for (let i = 0, n = 0; i < 900 && n < 80; i++) { const p = Math.random() < .7 ? pick(POIS) : null, q = rnd(6.283), r = Math.sqrt(Math.random()), x = p ? p.x + Math.cos(q) * r * p.r : Math.cos(q) * r * 150, z = p ? p.z + Math.sin(q) * r * p.r : Math.sin(q) * r * 150, y = heightAt(x, z); if (y < 1 || solidAt(x, y + .5, z)) continue; n++; n % 2 ? drop('book', x, z, y, randomBook()) : drop(n % 4 ? 'shield' : 'heal', x, z, y); }
 }

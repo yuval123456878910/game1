@@ -53,6 +53,8 @@ input:focus-visible { outline: 3px solid var(--sun); }
 #note { position: fixed; left: 50%; bottom: 9%; transform: translateX(-50%); z-index: 9; background: var(--paper); color: var(--ink); font-weight: 800; border-radius: 12px; padding: 12px 18px; max-width: 88vw; overflow-wrap: anywhere; opacity: 0; pointer-events: none; } #note.go { animation: note 4s; } @keyframes note { 5%, 85% { opacity: 1; } }
 #floats .mate { position: absolute; left: 0; top: 0; font: 17px/1 var(--head); color: #7dffab; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; white-space: nowrap; }
 
+.form { display: grid; gap: 10px; } .small { font-size: 14px; } .row #acctb { flex: none; padding: 8px 12px; } h3 .tag { margin-left: 4px; }
+
 /* match */
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #hud button { pointer-events: auto; }
@@ -92,7 +94,6 @@ input:focus-visible { outline: 3px solid var(--sun); }
 .bar i { position: absolute; inset: 3px auto 3px 3px; max-width: calc(100% - 6px); border-radius: 5px; transition: width .12s; }
 .bar b { position: absolute; right: 8px; top: 2px; font: 16px/18px var(--head); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
 .hp i { background: #43d65b; } .sh i { background: var(--sky); } .mana { height: 13px; } .mana i { background: var(--pink); }
-#bars p { font-weight: 800; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; } #bars p b { font: 20px/1 var(--head); }
 #deck { right: var(--r); bottom: var(--b); display: grid; justify-items: end; gap: 7px; }
 #deck > p { text-align: right; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; } #bname { display: block; font: 24px/1.1 var(--head); } #bpages { font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; }
 #slots { display: flex; gap: 7px; }
@@ -108,7 +109,7 @@ input:focus-visible { outline: 3px solid var(--sun); }
 #stick, #tbtns, #ttop { display: none; }
 .touch #stick { display: block; opacity: 0; width: 120px; height: 120px; margin: -60px; border-radius: 50%; background: #1d154870; border: 3px solid #fff8; } #knob { position: absolute; inset: 34px; border-radius: 50%; background: #fff; }
 .touch #tbtns { display: grid; grid-template-columns: 62px 82px; gap: 10px; right: var(--r); bottom: calc(var(--b) + 88px); justify-items: center; align-items: center; }
-#tbtns button { width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 3px solid var(--ink); touch-action: none; } #tbtns #tcast { width: 82px; height: 82px; background: var(--pink); color: #fff; } #tbtns #tramp { order: 0; }
+#tbtns button { width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 3px solid var(--ink); touch-action: none; } #tbtns #tcast { width: 82px; height: 82px; background: var(--pink); color: #fff; }
 .touch #ttop { display: flex; gap: 6px; right: calc(var(--r) + clamp(104px, 19vw, 176px) + 8px); top: var(--t); }
 .touch #deck > p { display: none; } .touch #evolve { position: fixed; left: 50%; translate: -50% 0; bottom: calc(var(--b) + 84px); width: min(300px, 48vw); } .touch #evolve kbd { display: none; } .touch #prompt { top: 54%; }
 

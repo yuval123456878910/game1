@@ -30,7 +30,8 @@ const Sound = {
   },
   cast(k, v) {
     v *= .13;
-    if (k === 'arcane') this.tone(900, 320, .16, v, 'triangle');
+    if (BOOKS[k].special) { this.hiss(1800, .16, v, 'bandpass'); this.tone(260, 380, .14, v, 'triangle'); }
+    else if (k === 'arcane') this.tone(900, 320, .16, v, 'triangle');
     else if (k === 'ember') { this.hiss(700, .35, v * 1.6); this.tone(220, 80, .3, v, 'sawtooth'); }
     else if (k === 'frost') this.tone(1900, 1100, .08, v * .6, 'triangle');
     else if (k === 'storm') { this.hiss(2600, .2, v * 1.8, 'highpass'); this.tone(1400, 90, .16, v, 'square'); }
@@ -42,7 +43,6 @@ const Sound = {
   hit(crit) { this.tone(crit ? 1500 : 1050, crit ? 1900 : 900, .07, .11, 'square'); },
   hurt() { this.tone(210, 90, .16, .2, 'sawtooth'); },
   pick() { this.tone(520, 780, .1, .1, 'triangle'); this.tone(780, 1040, .12, .1, 'triangle', .07); },
-  build() { this.hiss(1800, .16, .14, 'bandpass'); this.tone(260, 380, .12, .1, 'triangle'); },
   ready() { [660, 880].forEach((f, i) => this.tone(f, f, .16, .1, 'triangle', i * .09)); },
   evolve() { [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, f * 1.01, .42, .13, 'triangle', i * .075)); this.hiss(3000, .8, .07, 'highpass'); },
   elim() { [523, 784, 1047].forEach((f, i) => this.tone(f, f, .2, .13, 'square', i * .06)); },

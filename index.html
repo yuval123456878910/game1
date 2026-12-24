@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Grimoire Royale</title>
-<meta name="claude:search" content="A 3D third-person battle royale played in the browser with spellbooks as weapons. You drop from a giant flying book onto a bright low-poly island with friends or computer mages, open chests, conjure paper walls and ramps, and outlast a purple storm. Every spell cast adds pages to your book, which evolves along branching paths. Players own a library of books and can form clans. Works with mouse and keyboard or touch. Also: magic shooter, wizard battle royale game.">
+<meta name="claude:search" content="A 3D third-person battle royale played in the browser with spellbooks as weapons. You drop from a giant flying book onto a bright low-poly island with friends or computer mages, open chests, find rare special books that raise walls and stairs, and outlast a purple storm. Every spell cast adds pages to your book, which evolves along branching paths. Players own a library of books and can form clans. Works with mouse and keyboard or touch. Also: magic shooter, wizard battle royale game.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
@@ -22,13 +22,13 @@
     <a class="play" id="gonline" hidden>Play online with friends</a>
     <div class="row links wide"><button data-open="friends" id="friendsb" disabled>Play with friends</button><button data-do="play" id="soloB" hidden>Practice alone</button></div>
     <div class="row links wide"><button data-open="library" id="shelfb">My books</button><button data-open="clan" id="clanb" disabled>Clan</button></div>
-    <div class="row"><label for="name">Name</label><input id="name" maxlength="16" placeholder="Your mage name" autocomplete="off" spellcheck="false"></div>
+    <div class="row"><label for="name">Name</label><input id="name" maxlength="16" placeholder="Your mage name" autocomplete="off" spellcheck="false"><button data-open="account" id="acctb" hidden>Sign in</button></div>
     <div class="row"><span>Robe</span><div id="robes"></div></div>
     <div class="row solo"><span>Rivals</span><div id="levels"></div></div>
     <p id="record"></p>
   </div>
   <ul class="keys">
-    <li><kbd>W A S D</kbd> move</li><li><kbd>Click</kbd> cast</li><li><kbd>Space</kbd> jump</li><li><kbd>E</kbd> open, take</li><li><kbd>Q</kbd> wall</li><li><kbd>C</kbd> ramp</li><li><kbd>Z X</kbd> evolve</li><li><kbd>1–4</kbd> books</li><li><kbd>M</kbd> map</li>
+    <li><kbd>W A S D</kbd> move</li><li><kbd>Click</kbd> cast</li><li><kbd>Space</kbd> jump</li><li><kbd>E</kbd> open, take</li><li><kbd>Z X</kbd> evolve</li><li><kbd>1–4</kbd> books</li><li><kbd>M</kbd> map</li>
   </ul>
 </main>
 
@@ -49,7 +49,6 @@
     <div class="bar sh"><i id="sh"></i><b id="shn"></b></div>
     <div class="bar hp"><i id="hp"></i><b id="hpn"></b></div>
     <div class="bar mana"><i id="mana"></i></div>
-    <p><b id="paper"></b> paper</p>
   </div>
   <div id="deck">
     <div id="evolve" hidden></div>
@@ -57,7 +56,7 @@
     <div id="slots"></div>
   </div>
   <div id="stick"><i id="knob"></i></div>
-  <div id="tbtns"><button id="twall">Wall</button><button id="tramp">Ramp</button><button id="tjump">Jump</button><button id="tcast">Cast</button></div>
+  <div id="tbtns"><button id="tjump">Jump</button><button id="tcast">Cast</button></div>
   <div id="ttop"><button data-do="map">Map</button><button data-do="pause">Pause</button></div>
 </section>
 
@@ -67,8 +66,12 @@
 <section id="lobby" class="sheet panel" hidden><div><h2 id="lobbyt"></h2><button id="invite" data-do="copyroom">Copy invite link</button><ul id="who" class="who"></ul><div id="rules"></div><p id="lobbys"></p><button class="play" id="go" data-do="go">Start match</button><div class="join"><button data-open="library">My books</button><button data-do="leave">Leave room</button></div></div></section>
 <section id="library" class="sheet panel" hidden><div class="wide"><h2>My books</h2><p>You start each match with up to 2 of these. When your round ends there is a 15% chance (30% if you win) to forge a stronger copy of the book you cast most.</p><p id="shelfn"></p><div id="shelf"></div><div class="join"><button data-do="codex">All evolutions</button><button data-do="closelib">Done</button></div></div></section>
 <section id="clan" class="sheet panel" hidden><div><h2>Clan</h2><div id="clannew"><p>Clan mates wear the same tag, fight as a team and win together.</p><h3>Start a clan</h3><div class="join"><input id="clanname" maxlength="20" placeholder="Clan name" aria-label="Clan name" autocomplete="off"><input id="clantag" class="short" maxlength="4" placeholder="Tag" aria-label="Clan tag" autocomplete="off" data-enter="clannewb"><button id="clannewb" data-do="clannew">Create</button></div><h3>Join a clan</h3><div class="join"><input id="clancode" maxlength="6" placeholder="Invite code" aria-label="Clan invite code" autocomplete="off" data-enter="clanjoinb"><button id="clanjoinb" data-do="clanjoin">Join</button></div></div><div id="clanmine" hidden></div><div id="clantop"></div><button data-do="shut">Close</button></div></section>
+<section id="account" class="sheet panel" hidden><div><h2>Your account</h2>
+  <div id="acctout" class="form"><p>Make an account to keep your books and clan on every device. Signing in replaces the books on this device with the ones in your account.</p><input id="user" maxlength="16" placeholder="Username" aria-label="Username" autocomplete="username" autocapitalize="none" spellcheck="false"><input id="pass" type="password" maxlength="100" placeholder="Password, 8 or more characters" aria-label="Password" autocomplete="current-password" data-enter="loginb"><div class="join"><button id="loginb" data-do="login">Sign in</button><button data-do="signup">Create account</button></div><p class="small">We don't ask for an email, so write your password down, and don't reuse one from somewhere important.</p></div>
+  <div id="acctin" class="form" hidden><p id="acctname"></p><p>Your books and clan are saved. Sign in with the same name on any device.</p><div class="join"><input id="newpass" type="password" maxlength="100" placeholder="New password" aria-label="New password" autocomplete="new-password" data-enter="repassb"><button id="repassb" data-do="repass">Change</button></div><button data-do="signout">Sign out</button></div>
+  <button data-do="shut">Close</button></div></section>
 <div id="note" role="status"></div>
-<section id="codex" hidden><header><h2>Books and evolutions</h2><button data-do="close">Close</button></header><p>Each cast adds 1 page, and a hit adds 1 more. A book needs 8, then 18, then 30 pages to evolve, and you pick one of two paths each time. Every cast also adds 0.5% damage, up to 50%.</p><div id="books"></div></section>
+<section id="codex" hidden><header><h2>Books and evolutions</h2><button data-do="close">Close</button></header><p>Each cast adds 1 page, and a hit adds 1 more. A book needs 8, then 18, then 30 pages to evolve, and you pick one of two paths each time. Every cast also adds 0.5% damage, up to 50%. Special books do no damage: they are the only way to build, and you find them on the island.</p><div id="books"></div></section>
 
 <script src="vendor/three.min.js"></script>
 <script src="js/data.js"></script>

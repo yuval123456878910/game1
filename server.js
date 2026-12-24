@@ -14,10 +14,27 @@ function newMatch() { if (spare.length) return spare.pop(); const c = vm.createC
 const { Library, LEVELS, ROBES } = (() => { const m = newMatch(); spare.push(m); return m; })();
 
 // ---- saved players and clans
-let db = { players: {}, clans: {}, secret: crypto.randomBytes(24).toString('hex') }, dirty = false;
-try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; dirty = true; }
-const SECRET = process.env.SAVE_SECRET || db.secret;
-function flush() { if (!dirty) return; dirty = false; try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', JSON.stringify(db)); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.error('save failed:', e.message); } }
+let db = { players: {}, clans: {}, accounts: {}, secret: crypto.randomBytes(24).toString('hex') }, dirty = false, SECRET, pool = null, busy = null;
+const stored = new Map(), TABLES = ['players', 'clans', 'accounts'];             // stored: what the database already has
+async function load() {
+  if (process.env.DATABASE_URL) {
+    const { Pool } = require('pg'); pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 3, connectionTimeoutMillis: 8000, ssl: /\.render\.com/.test(process.env.DATABASE_URL) ? { rejectUnauthorized: false } : undefined }); pool.on('error', e => console.error('database:', e.message));
+    for (let i = 1; pool; i++) {
+      try { await pool.query('create table if not exists grimoire (kind text, id text, data jsonb not null, primary key (kind, id))'); for (const r of (await pool.query('select kind, id, data from grimoire')).rows) if (TABLES.includes(r.kind)) { db[r.kind][r.id] = r.data; stored.set(r.kind + '/' + r.id, JSON.stringify(r.data)); } console.log('Saving to the database'); break; }
+      catch (e) { console.error('database not reachable, try ' + i + ':', e.message); if (i === 5) { console.error('RUNNING WITHOUT THE DATABASE: progress is only kept in browsers'); pool = null; } else await new Promise(r => setTimeout(r, 2000)); }
+    }
+  } else try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch (e) { if (e.code !== 'ENOENT') throw e; dirty = true; }
+  SECRET = process.env.SAVE_SECRET || db.secret;
+}
+async function toDatabase() {
+  const seen = new Set();
+  for (const kind of TABLES) for (const id in db[kind]) { const k = kind + '/' + id, v = JSON.stringify(db[kind][id]); seen.add(k); if (stored.get(k) !== v) { await pool.query('insert into grimoire values ($1, $2, $3) on conflict (kind, id) do update set data = $3', [kind, id, v]); stored.set(k, v); } }
+  for (const k of [...stored.keys()]) if (!seen.has(k)) { const i = k.indexOf('/'); await pool.query('delete from grimoire where kind = $1 and id = $2', [k.slice(0, i), k.slice(i + 1)]); stored.delete(k); }
+}
+async function flush() {
+  if (busy) await busy; if (!dirty) return; dirty = false;
+  if (pool) { busy = toDatabase().catch(e => { dirty = true; console.error('save failed:', e.message); }).finally(() => { busy = null; }); return busy; }
+  try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', JSON.stringify(db)); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.error('save failed:', e.message); } }
 setInterval(flush, 3000);
 // Hosts with temporary disks forget the file on restart, so each player also keeps a signed copy they cannot edit.
 const sign = s => crypto.createHmac('sha256', SECRET).update(s).digest('base64url');
@@ -41,18 +58,36 @@ function clanView(p) {
 }
 const topClans = () => Object.values(db.clans).sort((a, b) => b.wins - a.wins || b.elims - a.elims).slice(0, 8).map(c => ({ name: c.name, tag: c.tag, wins: c.wins, elims: c.elims, size: c.members.length }));
 function sendProfile(c) { const { pid, ...p } = c.p; send(c, { t: 'you', p, clan: clanView(c.p), top: topClans(), save: sealed(c.p) }); }
-function saved(c) { dirty = true; sendProfile(c); }
+const touch = p => { p.rev = (p.rev || 0) + 1; dirty = true; };            // the highest rev is the newest copy
+function saved(c) { touch(c.p); sendProfile(c); }
+
+// ---- accounts: a name and password that lead to the same player on any device
+const scrypt = require('util').promisify(crypto.scrypt), tries = new Map();
+const token = p => `acct.${p.pid}.${p.tv || 0}.${sign('login ' + p.pid + ' ' + (p.tv || 0))}`;
+const tooMany = (k, max) => { const n = (tries.get(k) || 0) + 1; tries.set(k, n); return n > max; };
+setInterval(() => tries.clear(), 600000);
+const hash = async (pass, salt) => (await scrypt(pass, salt, 32)).toString('hex');
+const goodPass = s => typeof s === 'string' && s.length >= 8 && s.length <= 100;
+function dropMember(id, pid) { const k = db.clans[id]; if (!k) return; k.members = k.members.filter(i => i !== pid); if (!k.members.length) delete db.clans[id]; else if (k.owner === pid) k.owner = k.members[0]; dirty = true; }
 
 function hello(c, m) {
-  if (c.p || typeof m.key !== 'string' || !/^[\w-]{20,80}$/.test(m.key)) return;
-  const pid = crypto.createHash('sha256').update(m.key).digest('hex').slice(0, 20); let p = db.players[pid];
-  if (!p) {
-    let old = null; try { old = unseal(m.save, pid); } catch { /* not a save of ours */ }
-    if (old) { p = old.p; if (old.c) { const k = db.clans[old.c.code] ??= { ...old.c, members: [] }; if (!k.members.includes(pid)) k.members.push(pid); } else p.clan = ''; }
-    else p = { pid, ...Library.fresh(text(m.name, 16) || 'Mage ' + crypto.randomInt(100, 999)) };
+  if (c.p || typeof m.key !== 'string' || !/^[\w.-]{20,120}$/.test(m.key)) return;
+  const acct = m.key.startsWith('acct.'), part = m.key.split('.'), pid = acct ? part[1] : crypto.createHash('sha256').update(m.key).digest('hex').slice(0, 20); let p = db.players[pid], old = null;
+  try { old = unseal(m.save, pid); } catch { /* not a save of ours */ }
+  const newest = old && (old.p.rev || 0) > (p?.rev || 0) ? old.p : p;
+  if (acct ? m.key !== token({ pid, tv: +part[2] }) || +part[2] !== (newest?.tv ?? +part[2]) : newest?.user) return send(c, { t: 'signedout' });
+  if (newest && newest !== p) {                          // the server forgot something this browser still has
+    if (p && p.clan !== newest.clan) dropMember(p.clan, pid); p = newest;
+    if (old.c) { const k = db.clans[old.c.code] ??= { ...old.c, members: [] }; if (!k.members.includes(pid)) k.members.push(pid); } else p.clan = '';
+    if (p.user && !db.accounts[p.user.toLowerCase()]) p.user = '';                  // they can set it up again
     db.players[pid] = p;
   }
-  const other = online.get(pid); if (other) { send(other, { t: 'bye', why: 'You opened the game in another tab.' }); other.ws.close(); left(other); }
+  if (!p) {
+     p = { pid, ...Library.fresh(text(m.name, 16) || 'Mage ' + crypto.randomInt(100, 999)) };
+    db.players[pid] = p;
+  }
+  if (p.clan && !db.clans[p.clan]) p.clan = '';
+  const other = online.get(pid); if (other) { send(other, { t: 'bye', why: 'You opened the game somewhere else.' }); other.ws.close(); left(other); }
   c.p = p; online.set(pid, c); saved(c);
   for (const r of rooms.values()) { const s = r.seats.get(pid); if (s) { s.c = c; c.room = r; clearTimeout(s.gone); if (r.match && s.e?.alive) { r.match.link(s.e, true); s.here = false; send(c, r.match.full(s.e)); } else { s.here = true; } roomState(r); break; } }
 }
@@ -92,7 +127,7 @@ function begin(r) {
   r.last = Date.now(); r.n = 0; r.endAt = 0; roomState(r);
 }
 function finish(r, pid, s, e, by) {
-  e.done = true; const p = db.players[pid], won = e.place === 1, c = db.clans[p.clan]; p.games++; p.elims += e.elims; if (won) p.wins++;
+  e.done = true; const p = db.players[pid], won = e.place === 1, c = db.clans[p.clan]; touch(p); p.games++; p.elims += e.elims; if (won) p.wins++;
   if (c) { c.elims += e.elims; if (won && r.clanWon !== r.match) { r.clanWon = r.match; c.wins++; } }
   const fav = Library.favourite(e.mine), made = fav && Library.forge(p, fav.own, won); dirty = true;
   if (s.c) { const h = by && by.books[by.slot]; send(s.c, { t: 'over', place: e.place, total: r.match.mages.length, by: by ? by.id : 0, elims: e.elims, casts: e.casts, evos: e.evos, forged: made || null, tried: !!fav }); sendProfile(s.c); }
@@ -127,10 +162,26 @@ const acts = {
     const name = text(m.name, 20), tag = text(m.tag, 4).toUpperCase().replace(/[^\p{L}\p{N}]/gu, ''); if (c.p.clan) return;
     if (name.length < 3 || tag.length < 2) return send(c, { t: 'oops', why: 'A clan needs a name of 3 to 20 letters and a tag of 2 to 4.' });
     if (Object.values(db.clans).some(k => k.tag === tag || k.name.toLowerCase() === name.toLowerCase())) return send(c, { t: 'oops', why: 'That clan name or tag is taken.' });
-    const id = code(6, x => db.clans[x]); db.clans[id] = { code: id, name, tag, owner: c.p.pid, members: [c.p.pid], wins: 0, elims: 0 }; c.p.clan = id; clanSaved(id);
+    const id = code(6, x => db.clans[x]); db.clans[id] = { code: id, name, tag, owner: c.p.pid, members: [c.p.pid], wins: 0, elims: 0 }; c.p.clan = id; touch(c.p); clanSaved(id);
   },
-  clanJoin(c, m) { const k = db.clans[String(m.code || '').toUpperCase().trim()]; if (c.p.clan) return; if (!k) return send(c, { t: 'oops', why: 'No clan has that code.' }); if (k.members.length >= 30) return send(c, { t: 'oops', why: 'That clan is full.' }); k.members.push(c.p.pid); c.p.clan = k.code; clanSaved(k.code); },
-  clanLeave(c) { const k = db.clans[c.p.clan]; c.p.clan = ''; if (k) { k.members = k.members.filter(i => i !== c.p.pid); if (!k.members.length) delete db.clans[k.code]; else { if (k.owner === c.p.pid) k.owner = k.members[0]; clanSaved(k.code); } } saved(c); },
+  clanJoin(c, m) { const k = db.clans[String(m.code || '').toUpperCase().trim()]; if (c.p.clan) return; if (!k) return send(c, { t: 'oops', why: 'No clan has that code.' }); if (k.members.length >= 30) return send(c, { t: 'oops', why: 'That clan is full.' }); k.members.push(c.p.pid); c.p.clan = k.code; touch(c.p); clanSaved(k.code); },
+  clanLeave(c) { const k = db.clans[c.p.clan]; c.p.clan = ''; if (k) { dropMember(k.code, c.p.pid); if (db.clans[k.code]) clanSaved(k.code); } saved(c); },
+  async signup(c, m) {
+    const user = String(m.user || '').normalize('NFC'), id = user.toLowerCase(), no = why => send(c, { t: 'oops', why }); if (c.p.user) return;
+    if (!/^[\p{L}\p{N}_]{3,16}$/u.test(user)) return no('A username needs 3 to 16 letters or numbers.'); if (!goodPass(m.pass)) return no('A password needs 8 or more characters.');
+    if (tooMany('new ' + c.ip, 10)) return no('Too many tries. Wait ten minutes.'); if (db.accounts[id]) return no('That username is taken.');
+    const salt = crypto.randomBytes(16).toString('hex'), h = await hash(m.pass, salt); if (Object.hasOwn(db.accounts, id) || c.p.user) return no('That username is taken.');
+    db.accounts[id] = { salt, hash: h, pid: c.p.pid }; c.p.user = user; c.p.tv = (c.p.tv || 0) + 1; saved(c); send(c, { t: 'token', token: token(c.p), why: 'Account made. Your books are saved.' });
+  },
+  async login(c, m) {
+    const id = String(m.user || '').normalize('NFC').toLowerCase(), no = why => send(c, { t: 'oops', why }); if (tooMany('ip ' + c.ip, 30) || tooMany('user ' + id, 10)) return no('Too many tries. Wait ten minutes.');
+    const a = Object.hasOwn(db.accounts, id) ? db.accounts[id] : null, h = await hash(goodPass(m.pass) ? m.pass : 'x', a?.salt || 'none'), p = a && db.players[a.pid];
+    if (!p || !crypto.timingSafeEqual(Buffer.from(h), Buffer.from(a.hash))) return no('Wrong username or password.'); send(c, { t: 'token', token: token(p), fresh: true });
+  },
+  async repass(c, m) {
+    const a = db.accounts[(c.p.user || '').toLowerCase()]; if (!a || a.pid !== c.p.pid) return; if (!goodPass(m.pass)) return send(c, { t: 'oops', why: 'A password needs 8 or more characters.' });
+    if (tooMany('new ' + c.ip, 10)) return; const salt = crypto.randomBytes(16).toString('hex'), h = await hash(m.pass, salt); Object.assign(a, { salt, hash: h }); c.p.tv = (c.p.tv || 0) + 1; saved(c); send(c, { t: 'token', token: token(c.p), why: 'Password changed. Other devices need to sign in again.' });
+  },
   soloStart(c) { c.solo = Date.now(); },
   soloEnd(c, m) { if (!c.solo || Date.now() - c.solo < 40000) return send(c, { t: 'solo', forged: null }); c.solo = 0; const made = Library.forge(c.p, m.id, m.won === true); send(c, { t: 'solo', forged: made }); if (made) saved(c); },
 };
@@ -143,18 +194,18 @@ const server = http.createServer((q, s) => {
   fs.readFile(path.join(__dirname, f), (e, d) => { if (e) { s.writeHead(404); return s.end('Not found'); } s.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': f.startsWith('/vendor') ? 'public, max-age=86400' : 'no-cache', 'x-content-type-options': 'nosniff' }); s.end(d); });
 });
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 40000 });
-wss.on('connection', ws => {
-  const c = { ws, p: null, room: null, n: 0, solo: 0 }; ws.alive = true; ws.on('pong', () => { ws.alive = true; }); ws.on('error', () => {});
+wss.on('connection', (ws, q) => {
+  const c = { ws, ip: String(q.headers['x-forwarded-for'] || q.socket.remoteAddress).split(',')[0].trim(), p: null, room: null, n: 0, solo: 0 }; ws.alive = true; ws.on('pong', () => { ws.alive = true; }); ws.on('error', () => {});
   ws.on('message', d => {
     if (++c.n > 150) return; let m; try { m = JSON.parse(d); } catch { return; } if (!m || typeof m !== 'object') return;
     if (m.t === 'hello') return hello(c, m); if (!c.p) return;
     if (m.t === 'ping') return send(c, { t: 'pong', at: m.at });
-    if (Object.hasOwn(acts, m.t)) return acts[m.t](c, m);
+    if (Object.hasOwn(acts, m.t)) return Promise.resolve(acts[m.t](c, m)).catch(e => console.error('message failed:', e));
     const s = c.room?.match && c.room.seats.get(c.p.pid); if (s?.e) c.room.match.input(s.e, m);
   });
   ws.on('close', () => left(c)); c.clear = () => { c.n = 0; }; ws.c = c;
 });
 setInterval(() => { for (const w of wss.clients) if (w.c) w.c.n = 0; for (const r of rooms.values()) if (!r.match && r.startAt || r.match) { if (r.match ? ![...r.seats.values()].some(s => s.here) : false) continue; roomState(r); } }, 1000);
 setInterval(() => { for (const w of wss.clients) { if (!w.alive) { w.terminate(); continue; } w.alive = false; w.ping(); } }, 25000);
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { flush(); process.exit(0); });
-server.listen(PORT, () => console.log('Grimoire Royale on port ' + PORT));
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { await Promise.race([flush(), new Promise(r => setTimeout(r, 8000))]); process.exit(0); });
+load().then(() => server.listen(PORT, () => console.log('Grimoire Royale on port ' + PORT)));

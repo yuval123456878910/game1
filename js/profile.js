@@ -3,7 +3,7 @@
 const Library = {
   fresh(name) {
     const p = { name, robe: pick(ROBES), books: [], load: [], next: 1, clan: '', wins: 0, games: 0, elims: 0 };
-    this.add(p, 'arcane'); this.add(p, pick(KINDS.slice(1))); p.load = p.books.map(b => b.id); return p;
+    this.add(p, 'arcane'); this.add(p, pick(FIGHT.slice(1))); p.load = p.books.map(b => b.id); return p;
   },
   add(p, kind, more) { const b = { id: p.next++, kind, tier: 0, perks: [], name: pick(EPITHETS), ...more }; p.books.push(b); return b; },
   // keep only ids that exist, never empty

@@ -2,7 +2,9 @@
 // Connection to the game server, and showing a match that the server is running.
 const Net = {
   ws: null, on: false, tried: false, p: null, clan: null, top: [], room: null, off: null, snapAt: 0, sentAt: 0, lag: 0, handle: {},
-  key() { let k; try { k = localStorage.getItem('grimoire-key'); } catch { /* private mode */ } if (!k) { k = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('grimoire-key', k); } catch { /* private mode */ } } return this.k ??= k; },
+  forget() { this.k = null; try { localStorage.removeItem('grimoire-key'); localStorage.removeItem('grimoire-save'); } catch { /* private mode */ } },
+  keep(key) { this.k = key; try { localStorage.setItem('grimoire-key', key); } catch { /* private mode */ } },
+  key() { if (this.k) return this.k; let k; try { k = localStorage.getItem('grimoire-key'); } catch { /* private mode */ } if (!k) { k = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('grimoire-key', k); } catch { /* private mode */ } } return this.k = k; },
   connect() {
     if (!/^http/.test(location.protocol)) return this.down();
     let ws; try { ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws'); } catch { return this.down(); }
@@ -30,7 +32,7 @@ const Net = {
       const b = held(e); if (b.kind !== KINDS[kind] || b.stage !== stage) { e.books = [Object.assign(makeBook(KINDS[kind]), { stage })]; e.slot = 0; dress(e); }
     }
     for (const v of s.e) this.event(v);
-    const [hp, sh, mana, paper, slow, elims, casts, evos] = o.me; Object.assign(me, { hp, shield: sh, paper, elims, casts, evos, slow, slowT: slow ? .3 : 0 }); me.mana = Math.abs(mana - me.mana) > 25 ? mana : lerp(me.mana, mana, .25);
+    const [hp, sh, mana, slow, elims, casts, evos] = o.me; Object.assign(me, { hp, shield: sh, elims, casts, evos, slow, slowT: slow ? .3 : 0 }); me.mana = Math.abs(mana - me.mana) > 25 ? mana : lerp(me.mana, mana, .25);
     if (o.bk) { me.books = JSON.parse(o.bk).map(unpackBook); me.slot = Math.min(me.slot, me.books.length - 1); dress(me); }
     if (o.slot !== me.slot && now > (this.slotAt || 0) && me.books[o.slot]) { me.slot = o.slot; dress(me); }
     for (const [t, ...a] of o.pv) if (t === 'kick') { me.kx += a[0]; me.kz += a[1]; } else if (t === 'fix') [me.x, me.y, me.z] = a; else tells[t]?.(...a);
@@ -73,5 +75,4 @@ const Act = {
   slot(i) { me.slot = i; me.cd = Math.max(me.cd, .15); dress(me); if (net) { Net.slotAt = performance.now() / 1000 + .5; Net.send('slot', { i }); } },
   evolve(i) { net ? Net.send('evo', { i }) : evolve(me, i); },
   take() { net ? Net.send('take') : interact(me); },
-  build(k) { if (me.paper < WALL_COST) return false; if (net) { Net.place(); Net.send('build', { k, yaw: r2(me.yaw) }); return true; } return build(me, k); },
 };

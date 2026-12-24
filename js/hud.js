@@ -46,7 +46,7 @@ const Hud = {
   },
   tick(dt, touch) {
     const e = me;
-    this.width('hp', e.hp); this.width('sh', e.shield); this.width('mana', e.mana); this.set('hpn', Math.ceil(e.hp)); this.set('shn', Math.round(e.shield)); this.set('paper', e.paper);
+    this.width('hp', e.hp); this.width('sh', e.shield); this.width('mana', e.mana); this.set('hpn', Math.ceil(e.hp)); this.set('shn', Math.round(e.shield));
     this.set('alive', mages.filter(m => m.alive).length); this.set('elims', e.elims);
     const t = Math.max(0, Math.ceil(zone.t)); this.set('storm', zone.t > 1e6 ? 'Storm has closed' : `${zone.shrink ? 'Closing' : 'Storm in'} ${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`);
     this.slots(e);

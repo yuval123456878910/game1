@@ -28,11 +28,11 @@
     $('robes').innerHTML = ROBES.map((c, i) => `<button data-robe="${c}" aria-pressed="${c === robe}" aria-label="Robe ${i + 1}" style="background:${css(c)}"></button>`).join('');
     $('levels').innerHTML = [['calm', 'Calm'], ['normal', 'Normal'], ['wild', 'Wild']].map(([k, n]) => `<button data-level="${k}" aria-pressed="${k === lvl}">${n}</button>`).join('');
     const s = store.get('best', { wins: 0, games: 0, elims: 0 }); const p = mine(); $('shelfb').textContent = `My books (${p.books.length})`; $('clanb').textContent = Net.clan && Net.on ? `Clan ${Net.clan.tag}` : 'Clan'; Panels.library(p); if (Net.on) Panels.clan(Net.clan, Net.top);
-    $('friendsb').disabled = $('clanb').disabled = !Net.on; $('soloB').hidden = !Net.on; $('playb').dataset.do = Net.on ? 'quick' : 'play'; $('playb').textContent = Net.on ? 'Play online' : 'Play'; $('gonline').hidden = Net.on || !ONLINE_URL; $('gonline').href = ONLINE_URL || '#'; $('friendsb').hidden = $('clanb').hidden = !Net.on && !!ONLINE_URL;
-    if (Net.on) { $('record').textContent = p.games ? `${p.wins} ${p.wins === 1 ? 'win' : 'wins'} in ${p.games} online ${p.games === 1 ? 'match' : 'matches'}, ${p.elims} eliminations` : '24 mages, 7 kinds of book, one winner'; return; }
-    $('record').textContent = s.games ? `${s.wins} ${s.wins === 1 ? 'win' : 'wins'} in ${s.games} ${s.games === 1 ? 'match' : 'matches'}, best ${s.elims} eliminations` : '24 mages, 7 kinds of book, one winner';
+    $('acctb').hidden = !Net.on; $('acctb').textContent = Net.on && Net.p.user ? 'Account' : 'Sign in'; if (Net.on) Panels.account(Net.p); $('friendsb').disabled = $('clanb').disabled = !Net.on; $('soloB').hidden = !Net.on; $('playb').dataset.do = Net.on ? 'quick' : 'play'; $('playb').textContent = Net.on ? 'Play online' : 'Play'; if (Net.kicked) { $('playb').dataset.do = 'reload'; $('playb').textContent = 'Play here'; } $('gonline').hidden = Net.on || !ONLINE_URL; $('gonline').href = ONLINE_URL || '#'; $('friendsb').hidden = $('clanb').hidden = !Net.on && !!ONLINE_URL;
+    if (Net.on) { $('record').textContent = p.games ? `${p.wins} ${p.wins === 1 ? 'win' : 'wins'} in ${p.games} online ${p.games === 1 ? 'match' : 'matches'}, ${p.elims} eliminations` : '24 mages, 9 kinds of book, one winner'; return; }
+    $('record').textContent = s.games ? `${s.wins} ${s.wins === 1 ? 'win' : 'wins'} in ${s.games} ${s.games === 1 ? 'match' : 'matches'}, best ${s.elims} eliminations` : '24 mages, 9 kinds of book, one winner';
   }
-  $('books').innerHTML = KINDS.map(k => { const b = BOOKS[k]; return `<article style="--c:${css(b.color)}"><h3>${icon(k)}${b.name}</h3><p>${b.blurb}</p>${b.evo.map((p, i) => `<div><em>${ROMAN[i + 1]}</em>${p.map(([n, d]) => `<span><b>${n}</b>${d}</span>`).join('')}</div>`).join('')}</article>`; }).join('');
+  $('books').innerHTML = KINDS.map(k => { const b = BOOKS[k]; return `<article style="--c:${css(b.color)}"><h3>${icon(k)}${b.name}${b.special ? '<em class="tag">Special</em>' : ''}</h3><p>${b.blurb}</p>${b.evo.map((p, i) => `<div><em>${ROMAN[i + 1]}</em>${p.map(([n, d]) => `<span><b>${n}</b>${d}</span>`).join('')}</div>`).join('')}</article>`; }).join('');
 
   function fresh() { Sound.start(); over = false; result = null; clearMatch(); $('feed').innerHTML = ''; Hud.cache = {}; Hud.hurtA = 0; for (const f of Hud.floats) f.el.remove(); Hud.floats.length = 0; $('floats').innerHTML = ''; watch = null; keys.clear(); firing = false; model.g.visible = false; Hud.mapBig = false; $('bigmap').hidden = true; closeAll(); }
   function launch() { look.yaw = Math.atan2(-bus.dx, -bus.dz); look.pitch = -.35; state = 'play'; show(); }
@@ -56,13 +56,13 @@
     $('stats').innerHTML = [[r.elims, 'eliminations'], [r.casts, 'spells cast'], [r.evos, 'evolutions'], [ROMAN[top.stage], esc(title(top))]].map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('');
     Panels.forged(r.forged, r.tried, win); $('again').textContent = net ? 'Back to room' : 'Play again'; $('again').dataset.do = net ? 'back' : 'play';
     win ? Sound.win() : Sound.lose(); endT = clock + (win ? 2.6 : 1.8); watch = win ? me : by;
-    if (win) for (let i = 0; i < 7; i++) setTimeout(() => { if (!me) return; const x = me.x + rnd(-6, 6), z = me.z + rnd(-6, 6); Dust.puff(x, me.y + rnd(4, 8), z, BOOKS[KINDS[i]].color, 70, 9, .6, 1.4); }, i * 260);
+    if (win) for (let i = 0; i < FIGHT.length; i++) setTimeout(() => { if (!me) return; const x = me.x + rnd(-6, 6), z = me.z + rnd(-6, 6); Dust.puff(x, me.y + rnd(4, 8), z, BOOKS[FIGHT[i]].color, 70, 9, .6, 1.4); }, i * 260);
   }
   let over = false;
   const outcome = by => ({ place: me.place, total: mages.length, by, elims: me.elims, casts: me.casts, evos: me.evos });
   Object.assign(hooks, { feed: (...a) => Hud.feed(...a), died: (o, by) => { if (!net) finish(outcome(by)); }, won: l => { if (!net && l.includes(me) && !over) finish(outcome(null)); } });
   Object.assign(tells, {
-    toast: t => Hud.toast(t), land() { Sound.hiss(300, .2, .15); Hud.toast('Find chests and books'); }, ready: () => Sound.ready(), pick: () => Sound.pick(), built: () => Sound.build(),
+    toast: t => Hud.toast(t), land() { Sound.hiss(300, .2, .15); Hud.toast('Find chests and books'); }, ready: () => Sound.ready(), pick: () => Sound.pick(),
     evolved(...a) { Sound.evolve(); Hud.evolved(...a); }, hit(id, dmg, crit) { const o = Net.find(id); if (o) Hud.hit(o, dmg, crit); Sound.hit(crit); },
     hurt(d, soft) { Hud.hurt(d); if (!soft || Math.random() < .08) Sound.hurt(); }, elim(id, kind) { const o = Net.find(id); Sound.elim(); Hud.toast('You ' + (BOOKS[kind]?.verb || 'beat') + ' ' + (o?.name || 'a mage')); },
   });
@@ -76,13 +76,15 @@
       robe = Net.p.robe; if (document.activeElement !== $('name')) $('name').value = Net.p.name; if (state === 'menu') { if (model.robe !== robe) menuMage(); drawMenu(); }
       if (wantRoom) { Net.send('join', { code: wantRoom }); wantRoom = null; history.replaceState(null, '', location.pathname); }
     },
-    down(was) { if (was) { say('Connection lost. Trying to reconnect.'); if (state === 'menu') closeAll(); } drawMenu(); },
+    down(was) { if (was && !Net.kicked) { say('Connection lost. Trying to reconnect.'); if (state === 'menu') closeAll(); } drawMenu(); },
     room(r) { Net.room = r; Panels.lobby(r); if (state === 'menu' && $('lobby').hidden && !r.quiet) open('lobby'); },
     start(m) { fresh(); Net.begin(m); launch(); lock(); },
     over(m) { if (net && me && !over) { me.place = m.place; me.alive = m.place === 1 && me.alive; finish({ ...m, by: Net.find(m.by) }); } },
     end() { if (net && !over && state !== 'menu') toLobby(); },
+    token(m) { Net.keep(m.token); $('pass').value = $('newpass').value = ''; if (m.fresh) { try { localStorage.removeItem('grimoire-save'); } catch { /* private mode */ } location.reload(); } else say(m.why); },
+    signedout() { Net.forget(); Net.kicked = true; store.set('msg', 'Please sign in again.'); location.reload(); },
     solo(m) { if (result && !net) Panels.forged(m.forged, result.tried, result.place === 1); },
-    oops: m => say(m.why), bye(m) { if (state !== 'menu') toMenu(); say(m.why); },
+    oops: m => say(m.why), bye(m) { if (state !== 'menu') toMenu(); closeAll(); say(m.why); },
   });
   function toLobby() { toMenu(); Net.send('back'); if (Net.room) open('lobby'); }
   // ---- input
@@ -100,7 +102,6 @@
   addEventListener('wheel', e => { if (state === 'play' && me.alive) choose((me.slot + (e.deltaY > 0 ? 1 : -1) + me.books.length) % me.books.length); }, { passive: true });
   function choose(i) { if (me.books[i] && i !== me.slot) { Act.slot(i); Sound.tone(500, 640, .06, .06, 'triangle'); } }
   function jump() { if (me.mode === 'bus') me.mode = 'fall'; else if (me.mode === 'fall') me.mode = 'glide'; else me.jump = true; }
-  function make(kind) { me.yaw = look.yaw; if (!Act.build(kind) && me.mode === 'ground') Hud.toast('Not enough paper'); }
   const bigMap = () => { Hud.mapBig = !Hud.mapBig; $('bigmap').hidden = !Hud.mapBig; };
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !$('codex').hidden) { $('codex').hidden = true; return; }
@@ -109,7 +110,7 @@
     if (e.ctrlKey || e.metaKey) return;
     if (['Space', 'Tab'].includes(e.code) || e.code.startsWith('Arrow')) e.preventDefault(); if (e.repeat) return; keys.add(e.code);
     if (e.code === 'Escape' && !locked) return pause(); if (e.code === 'KeyM' || e.code === 'Tab') return bigMap(); if (!me.alive) return;
-    if (e.code === 'Space') jump(); else if (e.code === 'KeyE' || e.code === 'KeyF') Act.take(); else if (e.code === 'KeyQ') make('wall'); else if (e.code === 'KeyC') make('ramp'); else if (e.code === 'KeyZ') Act.evolve(0); else if (e.code === 'KeyX') Act.evolve(1); else if (/^Digit[1-4]$/.test(e.code)) choose(e.code[5] - 1);
+    if (e.code === 'Space') jump(); else if (e.code === 'KeyE' || e.code === 'KeyF') Act.take(); else if (e.code === 'KeyZ') Act.evolve(0); else if (e.code === 'KeyX') Act.evolve(1); else if (/^Digit[1-4]$/.test(e.code)) choose(e.code[5] - 1);
   });
   addEventListener('keyup', e => keys.delete(e.code));
   document.addEventListener('click', e => {
@@ -119,7 +120,7 @@
     else if (d.open) { open(d.open); drawMenu(); } else if (d.bring) bring(+d.bring); else if (d.set) Net.send('set', { [d.set]: d.set === 'level' ? d.v : d.v === 'true' });
     else if (d.do === 'play') start(); else if (d.do === 'quick') { Sound.start(); Net.send('quick'); } else if (d.do === 'create') Net.send('create'); else if (d.do === 'join') Net.send('join', { code: $('roomcode').value }); else if (d.do === 'go') Net.send('go'); else if (d.do === 'back') toLobby(); else if (d.do === 'leave') { Net.send('leave'); Net.room = null; closeAll(); }
     else if (d.do === 'shut') closeAll(); else if (d.do === 'closelib') Net.on && Net.room ? open('lobby') : closeAll(); else if (d.do === 'copyroom') copy(location.origin + location.pathname + '#room-' + Net.room.code); else if (d.do === 'copyclan') copy(Net.clan.code);
-    else if (d.do === 'clannew') Net.send('clanNew', { name: $('clanname').value, tag: $('clantag').value }); else if (d.do === 'clanjoin') Net.send('clanJoin', { code: $('clancode').value }); else if (d.do === 'clanleave') { if (b.dataset.sure) Net.send('clanLeave'); else { b.dataset.sure = 1; b.textContent = 'Press again to leave'; } }
+    else if (d.do === 'signup' || d.do === 'login' || d.do === 'repass') { const u = $('user').value.trim(), pass = $(d.do === 'repass' ? 'newpass' : 'pass').value; Net.send(d.do, { user: u, pass }); } else if (d.do === 'reload') location.reload(); else if (d.do === 'signout') { Net.forget(); location.reload(); } else if (d.do === 'clannew') Net.send('clanNew', { name: $('clanname').value, tag: $('clantag').value }); else if (d.do === 'clanjoin') Net.send('clanJoin', { code: $('clancode').value }); else if (d.do === 'clanleave') { if (b.dataset.sure) Net.send('clanLeave'); else { b.dataset.sure = 1; b.textContent = 'Press again to leave'; } }
     else if (d.do === 'codex') $('codex').hidden = false; else if (d.do === 'close') $('codex').hidden = true; else if (d.do === 'resume') resume(); else if (d.do === 'menu') { if (net) { Net.send('leave'); Net.room = null; } toMenu(); } else if (d.do === 'pause') pause(); else if (d.do === 'map') bigMap();
     else if (d.do === 'sound') { Sound.on = !Sound.on; for (const s of document.querySelectorAll('[data-do=sound]')) s.textContent = Sound.on ? 'Sound on' : 'Sound off'; }
   });
@@ -138,7 +139,7 @@
     const end = e => { if (stick?.id === e.pointerId) { stick = null; $('stick').style.opacity = 0; $('knob').style.transform = ''; } looks.delete(e.pointerId); };
     addEventListener('pointerup', end); addEventListener('pointercancel', end);
     const hold = (id, on, off) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); if (state === 'play' && me.alive) on(e); }); for (const t of ['pointerup', 'pointercancel']) b.addEventListener(t, () => off?.()); };
-    hold('tcast', e => { firing = true; looks.set(e.pointerId, [e.clientX, e.clientY]); }, () => { firing = false; }); hold('tjump', jump); hold('twall', () => make('wall')); hold('tramp', () => make('ramp')); hold('prompt', () => Act.take());
+    hold('tcast', e => { firing = true; looks.set(e.pointerId, [e.clientX, e.clientY]); }, () => { firing = false; }); hold('tjump', jump); hold('prompt', () => Act.take());
   }
 
   // ---- camera and frame
@@ -173,7 +174,7 @@
   }
   function tick(dt) { if (me.alive) control(dt); net ? Net.step(dt) : stepMatch(dt); if (over && clock > endT && (state === 'play' || state === 'pause')) { state = 'end'; show(); unlock(); } }
   function resize() { renderer.setPixelRatio(Math.min(devicePixelRatio || 1, touch ? 1.5 : 1.75)); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-  addEventListener('resize', resize); resize(); menuMage(); drawMenu(); show(); $('load').remove(); Net.connect();
+  addEventListener('resize', resize); resize(); menuMage(); drawMenu(); show(); $('load').remove(); Net.connect(); if (store.get('msg', '')) { say(store.get('msg', '')); store.set('msg', ''); }
   let last = performance.now();
   function frame(now) {
     let real = Math.min(net ? .6 : .05, (now - last) / 1000); const dt = Math.min(.05, real); last = now; const t = now / 1000;
@@ -182,5 +183,5 @@
   }
   requestAnimationFrame(frame);
   // for tests: run the simulation without waiting for frames
-  window.GR = { start, tick, look, get me() { return me; }, get state() { return state; }, mages, zone, bus, loot, Net, Act, shots, built, cast, evolve, build, harm, fire: v => { firing = v; }, frameStep() { followCam(.05); Hud.tick(.05, touch); } };
+  window.GR = { start, tick, look, get me() { return me; }, get state() { return state; }, mages, zone, bus, loot, Net, Act, shots, built, cast, evolve, harm, fire: v => { firing = v; }, frameStep() { followCam(.05); Hud.tick(.05, touch); } };
 }
